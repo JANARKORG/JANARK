@@ -1,16 +1,13 @@
+import { requireCapability } from "@/lib/capabilities";
+import { publicBallot, definitionsAvailable } from "@/lib/ballot-definition";
+import { ballotChoice } from "@/lib/ballot";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { connectMongo } from "@/lib/mongo";
-import { FeedPost } from "@/lib/mongo-models";
+import { castBallot, requestKey } from "@/lib/civic-writes";
+import { scheduleProjections } from "@/lib/schedule-projections";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail } from "@/lib/http";
-import {
-  bumpTrend,
-  getLiveVoteTallies,
-  mapProposal,
-  recordActivity,
-  syncIssueLiveMetrics,
-} from "@/lib/services";
+import { getLiveVoteTallies, mapProposal } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -25,11 +22,12 @@ export async function GET(
   if (!proposal) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  const tallies = await getLiveVoteTallies(id);
+  const tallies = await getLiveVoteTallies(proposal);
   return NextResponse.json({
     ...mapProposal(proposal),
-    liveVotes: tallies.liveVotes,
-    results: tallies.results,
+    ballot: publicBallot(proposal, await definitionsAvailable(prisma)
+      ? await prisma.ballotDefinition.findUnique({ where: { proposalId: id } }) : null),
+    ...tallies,
     totalVotes: tallies.liveVotes,
   });
 }
@@ -38,6 +36,8 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const paused = requireCapability("voting");
+  if (paused) return paused;
   const { id } = await params;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
@@ -50,15 +50,7 @@ export async function POST(
   });
   if (!gate.ok) return guardFail(gate);
 
-  const choice = body.choice;
-  if (choice == null) {
-    return NextResponse.json(
-      { error: "choice required" },
-      { status: 400 },
-    );
-  }
-
-  const voterKey = String(body.voterKey ?? "").trim();
+  const voterKey = gate.voterKey;
   if (!voterKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -68,46 +60,25 @@ export async function POST(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const choiceStr = JSON.stringify(choice);
-  const existing = await prisma.vote.findUnique({
-    where: { proposalId_voterKey: { proposalId: id, voterKey } },
-  });
-
-  const vote = await prisma.vote.upsert({
-    where: { proposalId_voterKey: { proposalId: id, voterKey } },
-    update: { choice: choiceStr },
-    create: { proposalId: id, voterKey, choice: choiceStr },
-  });
-
-  const tallies = await getLiveVoteTallies(id);
-  await prisma.proposal.update({
-    where: { id },
-    data: { totalVotes: tallies.liveVotes },
-  });
-
-  if (proposal.issueSlug) {
-    await syncIssueLiveMetrics(proposal.issueSlug);
+  const choice = ballotChoice(proposal, body.choice);
+  if (choice === null) {
+    return NextResponse.json({ error: "Invalid choice for this ballot" }, { status: 400 });
   }
-
-  await connectMongo();
-  await FeedPost.updateOne(
-    { refId: id },
-    { $inc: { votes: existing ? 0 : 1 }, $set: { hot: true } },
-  );
-  if (!existing) {
-    await bumpTrend(proposal.title.split(" ")[0] ?? "Vote", 1);
-    await recordActivity({
-      kind: "vote",
-      summary: `Vote cast on ${proposal.title}`,
-      href: `/vote/${id}`,
-      meta: { choice },
-    });
+  const key = requestKey(req, body);
+  if (!key) return NextResponse.json({ error: "A request ID is required. Update your client." }, { status: 400 });
+  const outcome = await castBallot(prisma, id, voterKey, choice, key, body.definitionId);
+  if (outcome === "review" || outcome === "scheduled" || outcome === "closed") {
+    return NextResponse.json({ error: "Voting is unavailable", state: outcome }, { status: 409 });
   }
-
+  if (outcome === "invalid") return NextResponse.json({ error: "Ballot changed" }, { status: 409 });
+  if (outcome === "conflict") {
+    return NextResponse.json({ error: "Request ID already used for another vote" }, { status: 409 });
+  }
+  scheduleProjections();
+  const tallies = await getLiveVoteTallies(proposal);
   return NextResponse.json({
     ok: true,
-    vote,
-    liveVotes: tallies.liveVotes,
-    results: tallies.results,
+    replayed: outcome === "existing",
+    ...tallies,
   });
 }

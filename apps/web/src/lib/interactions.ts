@@ -1,7 +1,7 @@
+import { capabilities } from "./capabilities";
 import { prisma } from "@/lib/db";
 import { rules } from "@/lib/config";
 import { isValidVisitorId } from "@/lib/telemetry";
-import { resolveSessionFromRequest } from "@/lib/session";
 
 export type InteractionInput = {
   name: string;
@@ -13,7 +13,7 @@ export type InteractionInput = {
   targetType?: string | null;
   targetId?: string | null;
   props?: Record<string, unknown> | null;
-  /** When set, resolve anonId from auth cookie and visitorId from header if missing */
+  /** Optional visitor header. Never resolve account identity for analytics. */
   req?: Request;
 };
 
@@ -38,9 +38,10 @@ export function sanitizeInteractionProps(
   maxChars: number,
 ): string | undefined {
   if (!props) return undefined;
+  const sensitiveKey = /phone|otp|password|token|secret|clipboard|keystroke|anonId|voterKey|authorHash/i;
   const out: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(props)) {
-    if (/phone|otp|password|token|secret|clipboard|keystroke/i.test(key)) {
+    if (sensitiveKey.test(key)) {
       continue;
     }
     if (typeof raw === "string") {
@@ -61,7 +62,7 @@ export function sanitizeInteractionProps(
     } else if (raw && typeof raw === "object") {
       const nested: Record<string, unknown> = {};
       for (const [nk, nv] of Object.entries(raw as Record<string, unknown>)) {
-        if (/phone|otp|password|token|secret/i.test(nk)) continue;
+        if (sensitiveKey.test(nk)) continue;
         if (typeof nv === "string") nested[nk] = nv.slice(0, 200);
         else if (typeof nv === "number" || typeof nv === "boolean") nested[nk] = nv;
       }
@@ -103,6 +104,7 @@ export async function recordInteraction(
   input: InteractionInput,
 ): Promise<{ ok: boolean; id?: string }> {
   try {
+    if (!capabilities().features.telemetry) return { ok: false };
     const cfg = rules.interactions();
     if (!cfg.enabled) return { ok: false };
     if (!isAllowedInteractionName(input.name)) return { ok: false };
@@ -111,35 +113,13 @@ export async function recordInteraction(
     const surfaceRaw = (input.surface || "web").toLowerCase();
     const surface = surfaces.includes(surfaceRaw) ? surfaceRaw : "web";
 
-    let visitorId =
-      input.visitorId && isValidVisitorId(input.visitorId)
-        ? input.visitorId
-        : null;
-    let anonId = truncate(input.anonId, 64) ?? null;
-    let sessionId = truncate(input.sessionId, 64) ?? null;
-
-    if (input.req) {
-      if (!visitorId) visitorId = visitorIdFromRequest(input.req);
-      if (!anonId) {
-        const auth = await resolveSessionFromRequest(input.req);
-        if (auth?.phoneHash) {
-          const identity = await prisma.phoneIdentity.findUnique({
-            where: { phoneHash: auth.phoneHash },
-            select: { anonId: true },
-          });
-          anonId = identity?.anonId ?? null;
-          if (!visitorId && anonId) {
-            const visit = await prisma.visitSession.findFirst({
-              where: { anonId },
-              orderBy: { lastSeenAt: "desc" },
-              select: { visitorId: true, id: true },
-            });
-            visitorId = visit?.visitorId ?? null;
-            if (!sessionId) sessionId = visit?.id ?? null;
-          }
-        }
-      }
-    }
+    const visitorId = input.visitorId && isValidVisitorId(input.visitorId)
+      ? input.visitorId : input.req ? visitorIdFromRequest(input.req) : null;
+    const sessionId = truncate(input.sessionId, 64) ?? null;
+    const visit = visitorId && sessionId ? await prisma.visitSession.findFirst({
+      where: { id: sessionId, visitorId, phoneHash: null, anonId: null, endedAt: null },
+      select: { id: true },
+    }) : null;
 
     const path = truncate(input.path, cfg.maxPathChars) ?? null;
     const targetType = truncate(input.targetType, 64) ?? null;
@@ -154,8 +134,7 @@ export async function recordInteraction(
         name: input.name,
         surface,
         visitorId,
-        sessionId,
-        anonId,
+        sessionId: visit?.id ?? null,
         path,
         targetType,
         targetId,
@@ -164,8 +143,8 @@ export async function recordInteraction(
       select: { id: true },
     });
     return { ok: true, id: row.id };
-  } catch (err) {
-    console.error("[interactions]", err);
+  } catch {
+    console.error("[interactions] recording failed");
     return { ok: false };
   }
 }

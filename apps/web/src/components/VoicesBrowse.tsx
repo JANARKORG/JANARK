@@ -1,5 +1,8 @@
 "use client";
 
+import { Avatar } from "./ProfileAvatar";
+
+import { usePublicList } from "./usePublicList";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +23,7 @@ type SuggestionPost = {
 
 type Person = {
   anonId: string;
+  avatarId?: string;
   label: string;
   followers: number;
   viewerFollows: boolean;
@@ -35,14 +39,24 @@ function VoicesInner() {
   const cfg = rules.portal().followSuggestions;
   const layout = sys.portal();
 
-  const page = Math.max(1, Number(searchParams.get("page") || "1") || 1);
+  const rawPage = searchParams.get("page");
+  const requested = Number(rawPage);
+  const requestedPage = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
   const qParam = searchParams.get("q") || "";
-
   const [q, setQ] = useState(qParam);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [pages, setPages] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const params = new URLSearchParams();
+  if (qParam.trim()) params.set("q", qParam.trim());
+  if (requestedPage > 1) params.set("page", String(requestedPage));
+  const { items, update: setPeople, meta, loading, failure } = usePublicList<
+    Person, { pages: number; page: number; total: number }
+  >("/api/voices?" + params, "people", 0, session?.anonId);
+  const people = items.map(person => ({
+    ...person,
+    posts: Array.isArray(person.posts) ? person.posts.slice(0, Number(cfg.postsMax)) : [],
+  }));
+  const pages = meta?.pages ?? 1;
+  const total = meta?.total ?? 0;
+  const page = meta?.page ?? requestedPage;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
@@ -67,45 +81,9 @@ function VoicesInner() {
     [pathname, router, searchParams, qParam, page],
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const p = new URLSearchParams();
-      if (qParam.trim()) p.set("q", qParam.trim());
-      if (page > 1) p.set("page", String(page));
-      const res = await fetch(`/api/voices?${p.toString()}`, {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      const data = (await res.json()) as {
-        people?: Person[];
-        pages?: number;
-        total?: number;
-        page?: number;
-      };
-      setPeople(
-        (data.people ?? []).map((person) => ({
-          ...person,
-          viewerFollows: Boolean(person.viewerFollows),
-          posts: Array.isArray(person.posts)
-            ? person.posts.slice(0, Number(cfg.postsMax))
-            : [],
-        })),
-      );
-      setPages(Math.max(1, Number(data.pages ?? 1)));
-      setTotal(Number(data.total ?? 0));
-    } catch {
-      setPeople([]);
-      setPages(1);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [cfg.postsMax, page, qParam]);
-
   useEffect(() => {
-    void load();
-  }, [load, session?.anonId]);
+    if (meta && rawPage !== (page > 1 ? String(page) : null)) replaceQuery({ page });
+  }, [meta, rawPage, page, replaceQuery]);
 
   const toggle = useCallback(
     async (person: Person) => {
@@ -146,7 +124,7 @@ function VoicesInner() {
         setBusyId(null);
       }
     },
-    [copy.whoToFollowAuthReason, ensureAuth],
+    [copy.whoToFollowAuthReason, ensureAuth, setPeople],
   );
 
   const carouselMaxWidth =
@@ -191,9 +169,10 @@ function VoicesInner() {
         ) : null}
       </form>
 
+      {failure}
       {loading ? (
         <p className="mt-10 text-sm text-muted">{copy.voicesLoading}</p>
-      ) : people.length === 0 ? (
+      ) : failure && !people.length ? null : people.length === 0 ? (
         <p className="mt-10 text-sm text-muted">{copy.voicesEmpty}</p>
       ) : (
         <ul className="mt-8 space-y-4">
@@ -208,8 +187,9 @@ function VoicesInner() {
                 <div className="flex items-center gap-2">
                   <Link
                     href={portalHref(`/u/${p.anonId}`)}
-                    className="min-w-0 flex-1"
+                    className="flex min-w-0 flex-1 items-center gap-2"
                   >
+                    <Avatar person={p} />
                     <span className="block truncate font-mono text-sm text-navy hover:text-link">
                       {p.anonId}
                     </span>

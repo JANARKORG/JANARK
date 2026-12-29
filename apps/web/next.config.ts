@@ -42,14 +42,18 @@ const nextConfig: NextConfig = {
     "mongodb",
     "mongodb-memory-server",
   ],
+  // Keep citizen media out of the image optimizer cache, including old URLs.
+  images: { localPatterns: [{ pathname: "/logo/**" }] },
   async rewrites() {
-    // Runtime uploads are not in the build-time public file map — serve via API.
-    return [
-      {
-        source: "/uploads/:filename",
-        destination: "/api/uploads/:filename",
-      },
-    ];
+    // Check moderation before Next can serve a matching public/uploads file.
+    return {
+      beforeFiles: [
+        { source: "/uploads/:filename", destination: "/api/uploads/:filename" },
+        { source: "/unreleased/uploads/:filename", destination: "/api/uploads/:filename" },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   async headers() {
     return [

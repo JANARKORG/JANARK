@@ -1,7 +1,9 @@
 "use client";
 
+import { usePublicList } from "@/components/usePublicList";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
 import { FeedCard } from "@/components/Ui";
 import {
   FeedAdBreak,
@@ -11,6 +13,7 @@ import { FeedEngage } from "@/components/FeedEngage";
 import { portalHref } from "@/lib/paths";
 
 type Post = {
+  authorAnonId?: string | null;
   id: string;
   publicId?: string | null;
   type: string;
@@ -26,35 +29,19 @@ type Post = {
 };
 
 export default function FeedPage() {
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  return <Suspense fallback={<p role="status">Loading feed…</p>}><FeedResults /></Suspense>;
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const feedRes = await fetch("/api/feed", { cache: "no-store" });
-      const feed = await feedRes.json();
-      setPosts(feed.posts ?? []);
-      setError(null);
-    } catch {
-      setError("Could not load discussions");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 15000);
-    return () => clearInterval(t);
-  }, [load]);
+function FeedResults() {
+  const query = useSearchParams().get("q")?.trim() ?? "";
+  const endpoint = query ? "/api/feed?" + new URLSearchParams({ q: query }) : "/api/feed";
+  const { items: posts, loading, failure } = usePublicList<Post>(endpoint, "posts", 15000);
 
   const adBreaks = useFeedAdBreakIndexes(posts.length);
 
   return (
     <div className="px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="sr-only">Discussions</h1>
+      <h1 className="sr-only">Community feed</h1>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Link
           href={portalHref("/feed/new")}
@@ -64,22 +51,28 @@ export default function FeedPage() {
         </Link>
       </div>
 
-      {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+      {query && (
+        <p className="mt-3 break-words text-sm">Results for “{query}”{" "}
+          <Link className="underline" href={portalHref("/feed")}>Clear search</Link>
+        </p>
+      )}
+      {failure}
 
       <div className="mt-4">
         {loading && posts.length === 0 && (
           <p className="border-t border-line py-8 text-sm text-muted">
-            Loading discussions…
+            Loading community posts…
           </p>
         )}
-        {!loading && posts.length === 0 && (
+        {!failure && !loading && !posts.length && query && <p>No matching community posts.</p>}
+        {!failure && !loading && !query && posts.length === 0 && (
           <p className="border-t border-line py-8 text-sm text-muted">
-            No discussions yet.{" "}
+            No community posts yet.{" "}
             <Link
               href={portalHref("/feed/new")}
               className="text-link hover:underline"
             >
-              Start the first one
+              Start a discussion
             </Link>
             .
           </p>

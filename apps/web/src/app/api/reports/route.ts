@@ -1,40 +1,24 @@
+import { reportLevels } from "@/lib/report-levels";
+import { linkedAuthors } from "@/lib/identity";
+import { resolveSessionFromRequest } from "@/lib/session";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { connectMongo } from "@/lib/mongo";
-import {
-  bumpMongoStats,
-  bumpTopicTrends,
-  recordActivity,
-  mirrorFeedCard,
-} from "@/lib/services";
+import { publishReport, requestKey } from "@/lib/civic-writes";
+import { scheduleProjections } from "@/lib/schedule-projections";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail } from "@/lib/http";
 import { publicReport } from "@/lib/phone";
 import { publicAuthorFromVoterKey } from "@/lib/identity";
 import { parseOptionalMedia } from "@/lib/media";
 import { requireCivicPostTerms } from "@/lib/civic-post-terms";
-import { allocatePublicPostId } from "@/lib/public-id";
-import {
-  buildFeedTags,
-  collectTopicHashtags,
-} from "@/lib/hashtags";
-import { ensureHashtagCatalog } from "@/lib/ensure-hashtags";
+import { collectTopicHashtags } from "@/lib/hashtags";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-const LEVELS = new Set([
-  "village",
-  "town",
-  "city",
-  "block",
-  "district",
-  "state",
-  "national",
-  "country",
-  "nation",
-]);
+const LEVELS = new Set<string>(reportLevels);
 const TYPES = new Set(["issue", "crime", "problem", "other"]);
 
 function locationLabel(r: {
@@ -60,6 +44,30 @@ function locationLabel(r: {
 }
 
 export async function GET(req: Request) {
+  // Keep request keys out of URLs and access logs. Recovery remains available
+  // while publication is paused and never returns mutable report content.
+  if (req.headers.has("Idempotency-Key")) {
+    const reply = (body: object, status: number) => NextResponse.json(body, {
+      status, headers: { "Cache-Control": "private, no-store", Vary: "Cookie, Idempotency-Key" },
+    });
+    const session = await resolveSessionFromRequest(req);
+    if (!session) return reply({ error: "Authentication required" }, 401);
+    const requestId = requestKey(req, {});
+    if (!requestId) return reply({ error: "Invalid request ID" }, 400);
+    try {
+      const receipt = await prisma.writeReceipt.findUnique({
+        where: { actor_operation_requestId: { actor: session.phoneHash, operation: "report.create", requestId } },
+        select: { entityId: true, createdAt: true },
+      });
+      if (!receipt) return reply({ error: "No receipt found" }, 404);
+      const report = await prisma.citizenReport.findUnique({
+        where: { id: receipt.entityId }, select: { id: true },
+      });
+      return reply({ reportId: receipt.entityId, acceptedAt: receipt.createdAt, removed: !report }, 200);
+    } catch {
+      return reply({ error: "Receipt lookup unavailable" }, 503);
+    }
+  }
   const { searchParams } = new URL(req.url);
   const type = searchParams.get("type");
   let level = searchParams.get("level");
@@ -72,6 +80,7 @@ export async function GET(req: Request) {
   const q = searchParams.get("q");
 
   const reports = await prisma.citizenReport.findMany({
+    omit: { topicTagsJson: true },
     where: {
       ...(type && TYPES.has(type) ? { type } : {}),
       ...(level && LEVELS.has(level) ? { locationLevel: level } : {}),
@@ -103,13 +112,13 @@ export async function GET(req: Request) {
   });
 
   return NextResponse.json({
-    reports: reports.map((r) => {
+    reports: reports.filter(await linkedAuthors(reports)).map((r) => {
+      const { reactions, ...rest } = r;
       const reactionCounts: Record<string, number> = {};
-      for (const react of r.reactions) {
+      for (const react of reactions) {
         reactionCounts[react.reaction] =
           (reactionCounts[react.reaction] ?? 0) + 1;
       }
-      const { reactions: _r, ...rest } = r;
       return {
         ...publicReport(rest),
         locationLabel: locationLabel(r),
@@ -122,7 +131,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("reports");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
   const gate = await guardAnonymousWrite({
     action: "report-create",
     body,
@@ -159,6 +172,9 @@ export async function POST(req: Request) {
     );
   }
 
+  if (body.expectedAnonId !== undefined && body.expectedAnonId !== publicAuthor.authorAnonId) {
+    return NextResponse.json({ code: "ACCOUNT_CHANGED", error: "Account changed. Reload before publishing." }, { status: 409 });
+  }
   if (!title) {
     return NextResponse.json({ error: "title required" }, { status: 400 });
   }
@@ -174,10 +190,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: media.error }, { status: 400 });
   }
 
-  const publicId = await allocatePublicPostId();
-  const report = await prisma.citizenReport.create({
-    data: {
-      publicId,
+  const key = requestKey(req, body);
+  if (!key) return NextResponse.json({ error: "A request ID is required. Update your client." }, { status: 400 });
+  const topics = collectTopicHashtags({ hashtags: body.hashtags ?? body.tags, texts: [title, text] });
+  const result = await publishReport(prisma, voterKey, key, {
       type,
       title,
       body: text,
@@ -191,62 +207,18 @@ export async function POST(req: Request) {
       country: String(body.country ?? "India").trim() || "India",
       authorLabel: publicAuthor.authorLabel,
       authorAnonId: publicAuthor.authorAnonId,
-      authorHash: voterKey,
       mediaUrl: media.mediaUrl,
       mediaType: media.mediaType,
-    },
-  });
-
-  const label = locationLabel(report);
-  const topics = collectTopicHashtags({
-    hashtags: body.hashtags ?? body.tags,
-    texts: [title, text],
-  });
-  await ensureHashtagCatalog(topics);
-
-  await connectMongo();
-  await mirrorFeedCard({
-    type: "discussion",
-    title: `[${type}] ${title}`,
-    excerpt: text.slice(0, 220),
-    body: text,
-    publicId,
-    href: `/reports/${report.id}`,
-    meta: `${label} · ${locationLevel}`,
-    votes: 0,
-    hot: true,
-    tags: buildFeedTags(
-      [type, locationLevel, report.state ?? "India"],
-      topics,
-    ),
-    refId: report.id,
-    author: report.authorLabel,
-    authorAnonId: publicAuthor.authorAnonId,
-    mediaUrl: media.mediaUrl ?? undefined,
-    mediaType: media.mediaType ?? undefined,
-    locationLevel,
-    village: report.village ?? undefined,
-    town: report.town ?? undefined,
-    city: report.city ?? undefined,
-    district: report.district ?? undefined,
-    state: report.state ?? undefined,
-    country: report.country,
-  });
-  await bumpTopicTrends(topics, 2, "report");
-  await bumpMongoStats({ citizens: 1 });
-  await recordActivity({
-    kind: "issue",
-    summary: `${type} reported: ${title} (${label})`,
-    href: `/reports/${report.id}`,
-  });
-
-  return NextResponse.json(
-    {
-      report: {
-        ...publicReport(report),
-        locationLabel: label,
-      },
-    },
-    { status: 201 },
-  );
+  }, topics);
+  if (result.kind === "conflict") {
+    return NextResponse.json({ error: "Request ID already used for different content" }, { status: 409 });
+  }
+  if (result.kind === "removed") {
+    return NextResponse.json({ error: "Previously published report was removed" }, { status: 410 });
+  }
+  scheduleProjections();
+  return NextResponse.json({
+    report: { ...publicReport(result.report), locationLabel: locationLabel(result.report) },
+    replayed: result.kind === "existing",
+  }, { status: result.kind === "created" ? 201 : 200 });
 }

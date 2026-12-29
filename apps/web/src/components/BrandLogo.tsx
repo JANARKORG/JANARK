@@ -14,7 +14,7 @@ type Props = {
   onDark?: boolean;
   className?: string;
   priority?: boolean;
-  /** Override mark src (defaults to solid or primary path from config) */
+  /** Override mark src (defaults to theme-specific path from config) */
   src?: string;
 };
 
@@ -45,21 +45,11 @@ export function BrandLogo({
   const s = SIZES[size];
   const brand = templates.brand();
   const paths = sys.paths();
-  const mark = sys.brandMark();
-  const markSrc =
-    src ??
-    (mark.useSolidAsset ? paths.brandLogoSolid : paths.brandLogo);
+  const markSrc = src ?? (onDark ? paths.brandLogoReverse : paths.brandLogo);
 
   return (
     <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <span
-        className={`${s.className} inline-flex shrink-0 items-center justify-center overflow-hidden bg-white shadow-[0_1px_0_rgba(2,39,75,0.06)]`}
-        style={{
-          padding: `${mark.backdropPaddingRem}rem`,
-          borderRadius: `${mark.backdropRadiusRem}rem`,
-          boxShadow: `0 0 0 ${mark.ringWidthPx}px rgba(2,39,75,0.08), 0 1px 0 rgba(2,39,75,0.06)`,
-        }}
-      >
+      <span className={`${s.className} inline-flex shrink-0`}>
         <Image
           src={markSrc}
           alt={brand.name}
@@ -71,7 +61,7 @@ export function BrandLogo({
       </span>
       {withWordmark ? (
         <span
-          className={`font-display tracking-tight ${s.wordmark} ${
+          className={`janark-wordmark ${s.wordmark} ${
             onDark ? "text-on-chrome" : "text-navy"
           } ${wordmarkClassName}`}
         >

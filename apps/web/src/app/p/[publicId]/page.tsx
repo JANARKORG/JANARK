@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { linkedCards, publicSource } from "@/lib/linked-cards";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { AdSlot } from "@/components/ads/AdSlot";
@@ -17,25 +19,30 @@ type Props = { params: Promise<{ publicId: string }> };
 
 const MONGO_ID_RE = /^[a-f0-9]{24}$/i;
 
+const lookup = cache(publicSource);
+
 async function findPost(key: string) {
   await connectMongo();
-  if (isPublicPostId(key)) {
-    return FeedPost.findOne({ publicId: key }).lean();
-  }
-  if (MONGO_ID_RE.test(key)) {
-    return FeedPost.findById(key).lean();
-  }
-  return null;
+  const post = isPublicPostId(key)
+    ? await FeedPost.findOne({ publicId: key }).lean()
+    : MONGO_ID_RE.test(key) ? await FeedPost.findById(key).lean() : null;
+  return post && (await linkedCards([post]))(post) ? post : null;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { publicId } = await params;
-  const post = await findPost(publicId);
+  const source = isPublicPostId(publicId) ? await lookup(publicId) : undefined;
+  const post = source === undefined ? await findPost(publicId) : source;
   return { title: post?.title ? String(post.title) : "Post" };
 }
 
 export default async function PublicPostPage({ params }: Props) {
   const { publicId: key } = await params;
+  if (isPublicPostId(key)) {
+    const source = await lookup(key);
+    if (source === null) notFound();
+    if (source) redirect(portalHref(source.href));
+  }
   const post = await findPost(key);
   if (!post) notFound();
 

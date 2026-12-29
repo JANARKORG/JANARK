@@ -42,9 +42,14 @@ export function HashtagInput({
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [results, setResults] = useState<{ query: string; items: Suggestion[] } | null>(null);
+  const [active, setActive] = useState(-1);
+  const query = draft.replace(/^#/, "").trim();
+  const suggestions = results?.query === query ? results.items : [];
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const expanded = open && suggestions.length > 0;
+  const busy = open && !!query && results?.query !== query;
+  const highlighted = expanded ? suggestions[active] : undefined;
 
   const addTag = useCallback(
     (raw: string) => {
@@ -80,52 +85,46 @@ export function HashtagInput({
   );
 
   useEffect(() => {
-    const q = draft.replace(/^#/, "").trim();
-    if (q.length < 1) {
-      setSuggestions([]);
-      return;
-    }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      setBusy(true);
-      void fetch(`/api/hashtags?q=${encodeURIComponent(q)}`, {
-        cache: "no-store",
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          if (cancelled) return;
-          const list = (data.hashtags ?? []) as Suggestion[];
-          setSuggestions(
-            list.filter((s) => !value.includes(s.tag)).slice(0, 8),
-          );
-          setOpen(true);
-        })
-        .catch(() => {
-          if (!cancelled) setSuggestions([]);
-        })
-        .finally(() => {
-          if (!cancelled) setBusy(false);
+    if (!query || !open) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/hashtags?q=" + encodeURIComponent(query), {
+          cache: "no-store", signal: controller.signal,
         });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        const items = (data.hashtags as Suggestion[])
+          .filter(s => typeof s?.tag === "string" && !value.includes(s.tag)).slice(0, 8);
+        if (!controller.signal.aborted) setResults({query, items});
+      } catch {
+        if (!controller.signal.aborted) setResults({query, items: []});
+      }
     }, 180);
     return () => {
-      cancelled = true;
-      clearTimeout(t);
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [draft, value]);
+  }, [query, value, open]);
 
   useEffect(() => {
-    function onDoc(e: MouseEvent) {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
+    if (highlighted) document.getElementById(listId + "-" + active)?.scrollIntoView({block:"nearest"});
+  }, [highlighted, listId, active]);
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!suggestions.length) return;
+      e.preventDefault();
+      setOpen(true);
+      const n = suggestions.length;
+      setActive(e.key === "ArrowDown" ? (active + 1) % n : active <= 0 ? n - 1 : active - 1);
+      return;
+    }
     if (e.key === "Enter" || e.key === "," || e.key === " " || e.key === "Tab") {
       if (draft.trim()) {
-        e.preventDefault();
-        if (suggestions[0] && e.key === "Enter") addTag(suggestions[0].tag);
+        if (e.key !== "Tab") e.preventDefault();
+        if (highlighted && e.key === "Enter") addTag(highlighted.tag);
         else addMany(draft);
       }
     } else if (e.key === "Backspace" && !draft && value.length > 0) {
@@ -173,9 +172,17 @@ export function HashtagInput({
         ))}
         <input
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          role="combobox"
+          aria-label={label}
+          aria-activedescendant={highlighted ? listId + "-" + active : undefined}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setActive(-1);
+            setOpen(true);
+          }}
           onKeyDown={onKeyDown}
-          onFocus={() => suggestions.length > 0 && setOpen(true)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => { setOpen(false); setActive(-1); }}
           onPaste={(e) => {
             const text = e.clipboardData.getData("text");
             if (text.includes("#") || /[\s,]/.test(text)) {
@@ -186,33 +193,36 @@ export function HashtagInput({
           placeholder={value.length === 0 ? placeholder : "Add another…"}
           className="min-w-[8rem] flex-1 bg-transparent py-1 text-sm text-navy outline-none"
           aria-autocomplete="list"
-          aria-controls={listId}
-          aria-expanded={open && suggestions.length > 0}
+          aria-controls={expanded ? listId : undefined}
+          aria-expanded={expanded}
           autoComplete="off"
           inputMode="text"
         />
       </div>
 
-      {open && suggestions.length > 0 ? (
+      {expanded ? (
         <ul
           id={listId}
           role="listbox"
+          aria-label="Suggested hashtags"
           className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto border border-line bg-white py-1 shadow-lg"
         >
-          {suggestions.map((s) => (
-            <li key={s.tag} role="option">
-              <button
-                type="button"
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-navy hover:bg-cream"
-                onClick={() => addTag(s.tag)}
-              >
+          {suggestions.map((s, index) => (
+            <li
+              key={s.tag}
+              id={listId + "-" + index}
+              role="option"
+              aria-selected={active === index}
+              className="flex cursor-pointer items-center justify-between px-3 py-2 text-sm text-navy hover:bg-cream aria-selected:bg-cream"
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => addTag(s.tag)}
+            >
                 <span className="text-link">#{s.tag}</span>
                 {s.count > 0 ? (
                   <span className="text-[11px] tabular-nums text-muted">
                     {s.count}
                   </span>
                 ) : null}
-              </button>
             </li>
           ))}
         </ul>

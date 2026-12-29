@@ -31,6 +31,7 @@ private let tabs: [NavDest] = [
 
 struct JanarkScaffold<Content: View>: View {
     @EnvironmentObject private var app: AppContainer
+    @Environment(\.themeId) private var logoTheme
     @Environment(\.janarkColors) private var c
 
     let currentRoute: String?
@@ -95,12 +96,12 @@ struct JanarkScaffold<Content: View>: View {
                     .foregroundStyle(c.onChrome)
                     .frame(width: 36, height: 36)
             }
-            Image("JanarkLogo")
+            Image("JanarkLogoWhite")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 28, height: 28)
             Text("Janark")
-                .font(.system(.title3, design: .serif).weight(.semibold))
+                .font(.system(.title3, design: .default).weight(.heavy))
                 .foregroundStyle(c.onChrome)
             Spacer()
         }
@@ -139,13 +140,13 @@ struct JanarkScaffold<Content: View>: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    Image("JanarkLogo")
+                    Image(logoTheme.dark ? "JanarkLogoWhite" : "JanarkLogo")
                         .resizable()
                         .scaledToFit()
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Janark")
-                            .font(.system(.title2, design: .serif).weight(.semibold))
+                            .font(.system(.title2, design: .default).weight(.heavy))
                             .foregroundStyle(c.foreground)
                         Text(app.session.uiSession.anonId ?? "Browse freely")
                             .font(.caption)

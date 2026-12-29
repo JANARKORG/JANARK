@@ -53,6 +53,9 @@ import org.janark.app.ui.theme.toC
 @Composable
 fun CreateScreen(kindPath: String, onNavigate: (String) -> Unit) {
     val kind = CreateKind.from(kindPath)
+    var reportRequestId by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(java.util.UUID.randomUUID().toString())
+    }
     val app = LocalApp.current
     val session by app.session.uiSession.collectAsState(initial = org.janark.app.data.session.UiSession())
     val scope = rememberCoroutineScope()
@@ -134,6 +137,7 @@ fun CreateScreen(kindPath: String, onNavigate: (String) -> Unit) {
                     mapOf(
                         "title" to title,
                         "body" to body.ifBlank { title },
+                        "requestId" to reportRequestId,
                         "type" to reportType,
                         "locationLevel" to locationLevel,
                         "village" to village,
@@ -248,6 +252,7 @@ fun CreateScreen(kindPath: String, onNavigate: (String) -> Unit) {
                         is org.janark.app.data.net.CreateMemeResponse -> v.meme?.id?.let { Routes.meme(it) }
                         else -> Routes.Home
                     }
+                    reportRequestId = java.util.UUID.randomUUID().toString()
                     onNavigate(dest ?: Routes.Home)
                 }
                 is Outcome.Err -> {

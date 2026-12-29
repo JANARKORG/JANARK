@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * Feature-path validation: OTP + create/act across civic surfaces.
  * Requires running server: BASE_URL=http://localhost:3001 npx tsx scripts/validate-features.ts
@@ -74,6 +75,7 @@ async function main() {
   // --- Creates ---
   let feedId = "";
   let demandId = "";
+  let versionId = "";
   let reportId = "";
   let proposalId = "";
   let shareId = "";
@@ -115,6 +117,7 @@ async function main() {
       cookieJar: jar,
     });
     demandId = r.json?.demand?.id || "";
+    versionId = r.json?.demand?.versionId || "";
     record("Create petition", r.status < 400 && !!demandId, `HTTP ${r.status} id=${demandId || r.json?.error}`);
   }
 
@@ -123,6 +126,7 @@ async function main() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        requestId: crypto.randomUUID(),
         title: "Feature check pothole report",
         body: "Automated validation report near main road.",
         type: "problem",
@@ -158,12 +162,9 @@ async function main() {
   // Real upload so share/meme media URLs resolve
   let uploadedUrl = "";
   {
-    const jpeg = Buffer.from(
-      "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGcP//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAQUCf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8Bf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8hf//Z",
-      "base64",
-    );
+    const png = readFileSync("apps/web/public/logo/janark.png");
     const fd = new FormData();
-    fd.append("file", new Blob([jpeg], { type: "image/jpeg" }), "feature-check.jpg");
+    fd.append("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "feature-check.png");
     const res = await fetch(`${BASE}/api/upload`, {
       method: "POST",
       headers: { Origin: BASE, Cookie: jar.cookie || "" },
@@ -178,13 +179,13 @@ async function main() {
     );
   }
 
-  {
+  if (uploadedUrl) {
     const r = await req("/api/shares", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         caption: "Feature check community share",
-        mediaUrl: uploadedUrl || "/uploads/feature-check.jpg",
+        mediaUrl: uploadedUrl,
         ...terms,
       }),
       cookieJar: jar,
@@ -226,14 +227,14 @@ async function main() {
     record("Create issue", r.status < 400, `HTTP ${r.status} slug=${issueSlug} err=${r.json?.error ?? ""}`);
   }
 
-  {
+  if (uploadedUrl) {
     const r = await req("/api/memes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Feature check meme",
         caption: "Feature check meme caption #janark",
-        imageUrl: uploadedUrl || "/uploads/feature-check.jpg",
+        imageUrl: uploadedUrl,
         tags: ["janark", "featurecheck"],
         ...terms,
       }),
@@ -245,30 +246,42 @@ async function main() {
 
   // --- Act ---
   if (demandId) {
-    const r = await req(`/api/demands/${demandId}`, {
+    const path = `/api/demands/${demandId}`;
+    const sign = (version?: string) => req(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fullName: "Feature Tester",
-        postalCode: "560001",
-        phone,
-        website: "",
+        versionId: version, fullName: "Feature Tester", postalCode: "560001", phone, website: "",
       }),
       cookieJar: jar,
     });
-    record("Sign petition", r.status < 400 && r.json?.ok !== false, `HTTP ${r.status} ${r.json?.error ?? "ok"}`);
+    const missing = await sign();
+    record("Missing petition version", missing.status === 428, `HTTP ${missing.status}`);
+    const stale = await sign(versionId + "-older");
+    record("Stale petition version", stale.status === 409 && stale.json?.code === "PETITION_CHANGED", `HTTP ${stale.status}`);
+    const r = await sign(versionId);
+    record("Sign petition", r.status === 200 && !!versionId && !r.json?.alreadySupported &&
+      r.json?.receipt?.versionId === versionId, `HTTP ${r.status}`);
+    const retry = await sign(versionId);
+    const own = await req(path, { cookieJar: jar });
+    const guest = await req(path);
+    record("Recover same private receipt", retry.json?.alreadySupported === true &&
+      own.json?.receipt?.signedAt === r.json?.receipt?.signedAt &&
+      retry.json?.receipt?.signedAt === r.json?.receipt?.signedAt &&
+      own.json?.demand?.currentVersionSupportCount === 1 &&
+      guest.json?.receipt === null, `HTTP ${own.status}/${guest.status}`);
   }
 
   if (proposalId) {
     const r = await req(`/api/votes/${proposalId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ choice: ["Yes"], website: "" }),
+      body: JSON.stringify({ requestId: crypto.randomUUID(), choice: "Yes", website: "" }),
       cookieJar: jar,
     });
-    record("Cast ballot", r.status < 400 && (r.json?.ok === true || r.json?.vote), `HTTP ${r.status} ${r.json?.error ?? "ok"}`);
+    record("Cast ballot", r.status < 400 && r.json?.ok === true && !r.json?.vote && !r.json?.voterKey, `HTTP ${r.status} ${r.json?.error ?? "ok"}`);
     const me = await req(`/api/votes/me?proposalId=${encodeURIComponent(proposalId)}`, { cookieJar: jar });
-    record("Votes/me", me.status === 200 && me.json?.vote, `HTTP ${me.status}`);
+    record("Votes/me", me.status === 200 && me.json?.vote?.choice === "Yes" && !me.json?.vote?.voterKey, `HTTP ${me.status}`);
   }
 
   if (reportId) {

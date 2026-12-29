@@ -25,6 +25,9 @@ services:
       - "${PORT:-3000}:3000"
     environment:
       NODE_ENV: production
+      JANARK_PROJECTION_WORKER: "1"
+      JANARK_REVIEWER_IDS: "${JANARK_REVIEWER_IDS:-}"
+      JANARK_DISABLE_FEATURES: "${JANARK_DISABLE_FEATURES:-}"
       HOSTNAME: 0.0.0.0
       PORT: 3000
       DATABASE_URL: file:/data/janark.db
@@ -46,9 +49,13 @@ services:
       PHONE_HASH_SALT: ${DOCKER_PHONE_HASH_SALT:-docker-local-phone-hash-salt-min-24}
       HUMAN_TOKEN_SECRET: ${DOCKER_HUMAN_TOKEN_SECRET:-docker-local-human-token-secret-24}
       IP_HASH_SALT: ${DOCKER_IP_HASH_SALT:-docker-local-ip-hash-salt-min-24xx}
-      # Compose demo: no SMS provider — echo OTP in the UI (never for real hosting)
-      ALLOW_OTP_WITHOUT_SMS: ${ALLOW_OTP_WITHOUT_SMS:-1}
-      EXPOSE_DEV_OTP: ${DOCKER_EXPOSE_DEV_OTP:-1}
+      EXPOSE_DEV_OTP: "0"
+      ALLOW_OTP_WITHOUT_SMS: "0"
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
     volumes:
       - janark_sqlite:/data
       - janark_uploads:/app/apps/web/public/uploads

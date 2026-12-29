@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LoginScreen: View {
     @EnvironmentObject private var app: AppContainer
+    @Environment(\.themeId) private var logoTheme
     @Environment(\.janarkColors) private var c
 
     var reason: String = "participate"
@@ -19,12 +20,12 @@ struct LoginScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image("JanarkLogo")
+                Image(logoTheme.dark ? "JanarkLogoWhite" : "JanarkLogo")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 88, height: 88)
                 Text("Janark")
-                    .font(.system(size: 32, weight: .semibold, design: .serif))
+                    .font(.system(size: 32, weight: .heavy, design: .default))
                     .foregroundStyle(c.foreground)
                 Text("Verify by phone to \(reason)")
                     .foregroundStyle(c.muted)

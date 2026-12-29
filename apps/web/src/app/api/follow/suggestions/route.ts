@@ -1,3 +1,5 @@
+import { withAvatars } from "@/lib/public-avatars";
+import { rankedProfiles } from "@/lib/profile-graph";
 import { prisma } from "@/lib/db";
 import { liveJson } from "@/lib/http";
 import { displayAnonLabel } from "@/lib/identity";
@@ -45,52 +47,8 @@ export async function GET(req: Request) {
     ...alreadyFollowing,
   ]);
 
-  const popular = await prisma.anonFollow.groupBy({
-    by: ["followingId"],
-    _count: { followingId: true },
-    orderBy: { _count: { followingId: "desc" } },
-    take: pool,
-  });
-
-  const ranked: Array<{ anonId: string; followers: number }> = [];
-  for (const row of popular) {
-    if (exclude.has(row.followingId)) continue;
-    ranked.push({
-      anonId: row.followingId,
-      followers: row._count.followingId,
-    });
-    if (ranked.length >= maxPeople) break;
-  }
-
-  if (ranked.length < maxPeople) {
-    const have = new Set(ranked.map((r) => r.anonId));
-    const recent = await prisma.phoneIdentity.findMany({
-      orderBy: { lastSeenAt: "desc" },
-      take: pool,
-      select: { anonId: true },
-    });
-    const fillIds = recent
-      .map((id) => id.anonId)
-      .filter((id) => id && !exclude.has(id) && !have.has(id))
-      .slice(0, maxPeople - ranked.length);
-
-    if (fillIds.length > 0) {
-      const counts = await prisma.anonFollow.groupBy({
-        by: ["followingId"],
-        where: { followingId: { in: fillIds } },
-        _count: { followingId: true },
-      });
-      const countMap = new Map(
-        counts.map((c) => [c.followingId, c._count.followingId]),
-      );
-      for (const anonId of fillIds) {
-        ranked.push({
-          anonId,
-          followers: countMap.get(anonId) ?? 0,
-        });
-      }
-    }
-  }
+  const ranked = (await rankedProfiles(pool + exclude.size))
+    .filter(row => !exclude.has(row.anonId)).slice(0, maxPeople);
 
   const postsByAuthor = await popularPostsByAuthor(
     ranked.map((r) => r.anonId),
@@ -106,7 +64,7 @@ export async function GET(req: Request) {
   }));
 
   return liveJson({
-    people,
+    people: await withAvatars(people),
     viewerAnonId: viewer,
   });
 }

@@ -183,3 +183,17 @@ export function buildFeedTags(
   }
   return out;
 }
+
+/** Older reports may have no stored tags. Keep usable strings from mixed arrays. */
+export function storedTopicTags(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  let tags: unknown;
+  try {
+    tags = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  return Array.isArray(tags)
+    ? tags.filter((tag): tag is string => typeof tag === "string")
+    : [];
+}

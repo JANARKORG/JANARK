@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionVerified } from "@/lib/draft-storage";
 import { useCallback, useEffect, useState } from "react";
 import {
   clearPhoneSession,
@@ -108,13 +109,6 @@ export function PhoneAuth({ onVerified }: Props) {
           phone,
           code,
           website: hp,
-          visitorId: (() => {
-            try {
-              return localStorage.getItem("janark_vid") || undefined;
-            } catch {
-              return undefined;
-            }
-          })(),
           ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
@@ -124,6 +118,7 @@ export function PhoneAuth({ onVerified }: Props) {
         return;
       }
       savePhoneSession(data.session);
+      window.dispatchEvent(new CustomEvent(sessionVerified, { detail: data.session }));
       setSession(data.session);
       onVerified?.(data.session);
       setStep("idle");

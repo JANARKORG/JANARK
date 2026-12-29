@@ -1,3 +1,5 @@
+import { hasLinkedAuthor } from "@/lib/identity";
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -16,7 +18,7 @@ export async function GET(
 ) {
   const { id } = await params;
   const notice = await prisma.notice.findUnique({ where: { id } });
-  if (!notice) {
+  if (!notice || !await hasLinkedAuthor(notice)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   return NextResponse.json({ notice });
@@ -27,6 +29,8 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const paused = requireCapability("reactions");
+  if (paused) return paused;
   const { id } = await params;
   const body = (await req.json()) as Record<string, unknown>;
   // Accept voterKey (preferred) or legacy signerKey

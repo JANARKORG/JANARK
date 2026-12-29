@@ -5,15 +5,9 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/components/AuthModal";
 import { IconFlag, IconX } from "@/components/Icons";
 
-const REASONS = [
-  { id: "spam", label: "Spam or scam" },
-  { id: "harassment", label: "Harassment or hate" },
-  { id: "misinformation", label: "Misinformation" },
-  { id: "doxxing", label: "Personal info / doxxing" },
-  { id: "illegal", label: "Illegal content" },
-  { id: "unrelated", label: "Unrelated to this platform" },
-  { id: "other", label: "Other" },
-] as const;
+import policy from "../../../../config/policy/moderation.v1.json";
+
+const REASONS = policy.reasons;
 
 type Props = {
   targetType: string;
@@ -24,9 +18,14 @@ type Props = {
 };
 
 /**
- * Small report/flag control. Opens a modal to submit an anonymous content report.
+ * Small report/flag control. Opens a modal to submit an account-linked content report.
  */
-export function ReportButton({
+export function ReportButton(props: Props) {
+  const { session } = useAuth();
+  return <ReportDialog key={JSON.stringify([session?.anonId, props.targetType, props.targetId])} {...props} />;
+}
+
+function ReportDialog({
   targetType,
   targetId,
   label = "this content",
@@ -35,16 +34,11 @@ export function ReportButton({
   const { ensureAuth } = useAuth();
   const titleId = useId();
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [reason, setReason] = useState<string>("spam");
   const [detail, setDetail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const [done, setDone] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -57,7 +51,7 @@ export function ReportButton({
 
   function openModal() {
     setError(null);
-    setDone(false);
+    setDone(null);
     setReason("spam");
     setDetail("");
     setOpen(true);
@@ -78,7 +72,6 @@ export function ReportButton({
           targetId,
           reason,
           detail: detail.trim() || undefined,
-          voterKey,
           website: "",
         }),
       });
@@ -87,14 +80,20 @@ export function ReportButton({
         setError(data.error ?? "Could not submit report");
         return;
       }
-      setDone(true);
+      const status = data.alreadyReported
+        ? "Earlier report kept. New details were not saved."
+        : "Report received.";
+      setDone(data.receipt?.id ? status + " Reference: " + data.receipt.id : status);
+      setDetail("");
+    } catch {
+      setError("Could not confirm receipt. Retry the same report to check.");
     } finally {
       setBusy(false);
     }
   }
 
   const modal =
-    open && mounted
+    open
       ? createPortal(
           <div
             className="fixed inset-0 z-[80] flex items-end justify-center bg-chrome/40 p-0 sm:items-center sm:p-4"
@@ -130,14 +129,14 @@ export function ReportButton({
                 </button>
               </div>
               <p className="mt-2 text-sm text-muted">
-                Reports are anonymous (phone hash only). We review abuse,
-                doxxing, and illegal content.
+                We store an account identifier to prevent duplicates. Reviewers can
+                read your explanation. Avoid including contact information.
               </p>
 
               {done ? (
                 <div className="mt-6 space-y-4">
                   <p className="text-sm text-success">
-                    Thanks — your report was recorded anonymously.
+                    {done}
                   </p>
                   <button
                     type="button"
@@ -178,7 +177,7 @@ export function ReportButton({
                       value={detail}
                       onChange={(e) => setDetail(e.target.value)}
                       rows={3}
-                      maxLength={500}
+                      maxLength={policy.maxDetailLength}
                       placeholder="Anything moderators should know…"
                       className="mt-1.5 w-full border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-amber"
                     />

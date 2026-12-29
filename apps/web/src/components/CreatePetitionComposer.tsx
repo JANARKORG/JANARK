@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/components/AuthModal";
+import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
   CivicCreateShell,
   CreateMore,
@@ -64,6 +64,12 @@ const EMPTY_DRAFT: DraftState = {
 };
 
 export function CreatePetitionComposer() {
+  const { session, sessionReady } = useHydratedSession();
+  if (!sessionReady) return <DraftSessionCheck />;
+  return <DraftComposer key={session?.anonId ?? "guest"} />;
+}
+
+function DraftComposer() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
   const { draft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =

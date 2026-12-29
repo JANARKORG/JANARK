@@ -43,11 +43,15 @@ struct PetitionDetailScreen: View {
                         Text("\(indianCount(d.supportCount)) signatures · \(relativeTime(d.createdAt) ?? "")")
                             .foregroundStyle(c.muted)
                         EngageBar(targetType: "demand", targetId: d.id, sharePath: "/petitions/\(d.id)", shareTitle: d.title, compact: false, showComments: true)
+                        if let count = d.historicalSupportCount, count > 0 {
+                            Text("\(d.currentVersionSupportCount ?? 0) for this wording · \(count) earlier, wording unknown")
+                        }
                         if data?.supportedByMe == true {
-                            Text("You signed this petition.").foregroundStyle(c.success)
-                        } else {
-                            SectionLabel("Sign this petition")
-                            Text("Uses your verified phone. Name and PIN prove geographic relevance — they are not shown publicly.")
+                            let label = data?.receipt?.wording == "recorded" ? "Signed version \(d.revision ?? 1)" : "Earlier signature · wording unknown"
+                            Text(label + " · " + String((data?.receipt?.signedAt ?? "").prefix(10))).foregroundStyle(c.success)
+                        } else if let version = d.versionId, d.acceptingSignatures == true {
+                            SectionLabel("Sign version \(d.revision ?? 1)")
+                            Text("Your signature applies to this wording. Your name, PIN and phone are not shown publicly.")
                                 .font(.footnote)
                                 .foregroundStyle(c.muted)
                             JanarkField(text: $name, label: "Full name")
@@ -55,10 +59,10 @@ struct PetitionDetailScreen: View {
                             JanarkField(text: $phone, label: "Phone (must match OTP number)")
                             if let signMsg { Text(signMsg).foregroundStyle(c.danger) }
                             AmberButton("Sign petition") {
-                                gated("sign this petition") { Task { await sign() } }
+                                gated("sign this petition") { Task { await sign(version: version) } }
                             }
                         }
-                        if data?.isMine == true {
+                        if data?.isMine == true && d.acceptingSignatures == true && d.status == "open" && d.supportCount == 0 {
                             GhostButton("Delete my petition") {
                                 Task {
                                     _ = await app.repository.deleteDemand(id: id)
@@ -90,14 +94,14 @@ struct PetitionDetailScreen: View {
         else { app.auth.require(reason, onSuccess: block) }
     }
 
-    private func sign() async {
-        switch await app.repository.signDemand(id: id, fullName: name, postalCode: pin, phone: phone) {
+    private func sign(version: String) async {
+        switch await app.repository.signDemand(id: id, versionId: version, name: name, pin: pin, phone: phone) {
         case .ok(let value):
             signMsg = value.error
             if value.ok { await load() }
         case .err(let message, let unauthorized, _):
             if unauthorized { app.auth.require("sign this petition") {} }
-            else { signMsg = message }
+            else { signMsg = message; await load() }
         }
     }
 }
@@ -263,14 +267,18 @@ struct VoteDetailScreen: View {
     @State private var likert: String?
     @State private var checks: Set<String> = []
     @State private var pref: [String] = []
+    @State private var pendingBallot: (Data, String)?
     @State private var submitted = false
 
     private var canSubmit: Bool {
-        guard let p = proposal else { return false }
-        switch p.voteType ?? "likert" {
-        case "checklist": return !checks.isEmpty
-        case "preference": return !pref.isEmpty
-        default: return likert != nil
+        guard let p = proposal, let rule = p.ballot, rule.open else { return false }
+        switch p.voteType ?? "" {
+        case "checklist":
+            guard let low = rule.minimumSelections, let high = rule.maximumSelections else { return false }
+            return (low...high).contains(checks.count)
+        case "preference": return pref.count == 1
+        case "likert": return likert != nil
+        default: return false
         }
     }
 
@@ -301,8 +309,18 @@ struct VoteDetailScreen: View {
                             SectionLabel("Arguments against")
                             ForEach(p.argumentsAgainst, id: \.self) { Text("· \($0)").foregroundStyle(c.danger) }
                         }
-                        SectionLabel(submitted ? "Your ballot" : "Cast your vote")
-                        ballot(for: p)
+                        if let error { Text(error).foregroundStyle(.red) }
+                        if p.ballot?.open == true {
+                            SectionLabel(submitted ? "Your ballot" : "Cast your vote")
+                            if let end = p.ballot?.closesAt { Text("Voting closes " + end) }
+                            ballot(for: p)
+                        } else if p.ballot?.state == "scheduled" {
+                            Text("Voting opens " + (p.ballot?.opensAt ?? "later"))
+                        } else if p.ballot?.state == "closed" {
+                            Text("Voting has closed.")
+                        } else {
+                            Text("Voting paused pending review.")
+                        }
                         if let results = p.results {
                             ForEach(results.sorted(by: { $0.value > $1.value }), id: \.key) { entry in
                                 Text("\(formatVoteLabel(entry.key))  \(Int(entry.value))%")
@@ -314,8 +332,16 @@ struct VoteDetailScreen: View {
                         }
                         Text("\(indianCount(p.liveVotes ?? p.totalVotes)) participants")
                             .foregroundStyle(c.muted)
-                        AmberButton("Submit vote", enabled: canSubmit) {
-                            gated("vote") { Task { await cast(p) } }
+                        if let excluded = p.excludedVotes, excluded > 0 {
+                            Text("Excluded ballots: " + String(excluded))
+                        }
+                        if p.voteType == "checklist" {
+                            Text("Percent of participants selecting each option. Totals may exceed 100%.")
+                        }
+                        if p.ballot?.open == true {
+                            AmberButton("Submit vote", enabled: canSubmit) {
+                                gated("vote") { Task { await cast(p) } }
+                            }
                         }
                         EngageBar(targetType: "proposal", targetId: p.id, sharePath: "/vote/\(p.id)", shareTitle: p.title, compact: false, showComments: true)
                         if let slug = p.issueSlug {
@@ -335,25 +361,25 @@ struct VoteDetailScreen: View {
     private func ballot(for p: ProposalDto) -> some View {
         switch p.voteType ?? "likert" {
         case "checklist":
-            ForEach(p.options ?? [], id: \.self) { o in
+            ForEach(p.ballot?.options ?? []) { option in
+                let o = option.value
                 ChoiceChip(label: o, selected: checks.contains(o)) {
                     if checks.contains(o) { checks.remove(o) } else { checks.insert(o) }
                 }
             }
         case "preference":
-            Text("Tap to add to your ranked list.")
+            Text("Choose one option.")
                 .font(.footnote)
                 .foregroundStyle(c.muted)
-            ForEach(p.options ?? [], id: \.self) { o in
-                let label = pref.contains(o) ? "\((pref.firstIndex(of: o) ?? 0) + 1). \(o)" : o
-                ChoiceChip(label: label, selected: pref.contains(o)) {
-                    if let idx = pref.firstIndex(of: o) { pref.remove(at: idx) }
-                    else { pref.append(o) }
+            ForEach(p.ballot?.options ?? []) { option in
+                let o = option.value
+                ChoiceChip(label: o, selected: pref == [o]) {
+                    pref = [o]
                 }
             }
         default:
-            ForEach(LIKERT_CHOICES, id: \.0) { item in
-                ChoiceChip(label: item.1, selected: likert == item.0) { likert = item.0 }
+            ForEach(p.ballot?.options ?? []) { item in
+                ChoiceChip(label: formatVoteLabel(item.value), selected: likert == item.value) { likert = item.value }
             }
         }
     }
@@ -375,7 +401,7 @@ struct VoteDetailScreen: View {
         guard let choice else { return }
         switch choice {
         case .string(let s):
-            likert = s
+            if voteType == "preference" { pref = [s] } else { likert = s }
             submitted = true
         case .array(let arr):
             let list = arr.compactMap(\.stringValue)
@@ -401,24 +427,31 @@ struct VoteDetailScreen: View {
     }
 
     private func cast(_ p: ProposalDto) async {
+        guard canSubmit, let definitionId = p.ballot?.definitionId else { return }
         let choice: Any
         switch p.voteType ?? "likert" {
         case "checklist":
             guard !checks.isEmpty else { return }
-            choice = Array(checks)
+            choice = checks.sorted()
         case "preference":
-            guard !pref.isEmpty else { return }
-            choice = pref
+            guard pref.count == 1, let selected = pref.first else { return }
+            choice = selected
         default:
             guard let likert else { return }
             choice = likert
         }
-        switch await app.repository.castBallot(id: id, choice: choice) {
+        guard let payload = try? JSONSerialization.data(withJSONObject: [id, definitionId, choice]) else { return }
+        let key = pendingBallot?.0 == payload ? pendingBallot?.1 ?? UUID().uuidString : UUID().uuidString
+        pendingBallot = (payload, key)
+        switch await app.repository.castBallot(id: id, definitionId: definitionId, requestId: key, choice: choice) {
         case .ok:
+            error = nil
+            pendingBallot = nil
             submitted = true
             await load()
-        case .err(_, let unauthorized, _):
-            if unauthorized { app.auth.require("vote") {} }
+        case .err(let message, let unauthorized, _):
+            error = message
+            if unauthorized { app.auth.require("vote") {} } else { await load() }
         }
     }
 }

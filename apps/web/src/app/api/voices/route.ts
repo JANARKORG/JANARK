@@ -1,3 +1,5 @@
+import { withAvatars } from "@/lib/public-avatars";
+import { rankedProfiles } from "@/lib/profile-graph";
 import { prisma } from "@/lib/db";
 import { liveJson } from "@/lib/http";
 import { displayAnonLabel } from "@/lib/identity";
@@ -29,7 +31,8 @@ export async function GET(req: Request) {
   const postsMax = Number(cfg.postsMax);
   const { searchParams } = new URL(req.url);
   const qRaw = (searchParams.get("q") || "").trim().toLowerCase().replace(/^#/, "");
-  const page = Math.max(1, Number(searchParams.get("page") || "1") || 1);
+  const requested = Number(searchParams.get("page"));
+  const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
 
   const viewer = await viewerAnonId(req);
   const alreadyFollowing = viewer
@@ -42,51 +45,8 @@ export async function GET(req: Request) {
     : [];
   const followingSet = new Set(alreadyFollowing);
 
-  const popular = await prisma.anonFollow.groupBy({
-    by: ["followingId"],
-    _count: { followingId: true },
-    orderBy: { _count: { followingId: "desc" } },
-    take: pool,
-  });
-
-  const ranked: Array<{ anonId: string; followers: number }> = [];
-  const seen = new Set<string>();
-  for (const row of popular) {
-    const id = row.followingId;
-    if (!id || seen.has(id)) continue;
-    if (viewer && id === viewer) continue;
-    seen.add(id);
-    ranked.push({ anonId: id, followers: row._count.followingId });
-  }
-
-  if (ranked.length < pool) {
-    const recent = await prisma.phoneIdentity.findMany({
-      orderBy: { lastSeenAt: "desc" },
-      take: pool,
-      select: { anonId: true },
-    });
-    const fillIds = recent
-      .map((r) => r.anonId)
-      .filter((id) => id && !seen.has(id) && id !== viewer);
-    if (fillIds.length > 0) {
-      const counts = await prisma.anonFollow.groupBy({
-        by: ["followingId"],
-        where: { followingId: { in: fillIds } },
-        _count: { followingId: true },
-      });
-      const countMap = new Map(
-        counts.map((c) => [c.followingId, c._count.followingId]),
-      );
-      for (const anonId of fillIds) {
-        if (ranked.length >= pool) break;
-        ranked.push({
-          anonId,
-          followers: countMap.get(anonId) ?? 0,
-        });
-        seen.add(anonId);
-      }
-    }
-  }
+  const ranked = (await rankedProfiles(pool + 1))
+    .filter(row => row.anonId !== viewer).slice(0, pool);
 
   const filtered = qRaw
     ? ranked.filter((r) => r.anonId.toLowerCase().includes(qRaw))
@@ -116,7 +76,7 @@ export async function GET(req: Request) {
   }));
 
   return liveJson({
-    people,
+    people: await withAvatars(people),
     page: safePage,
     pageSize,
     total,

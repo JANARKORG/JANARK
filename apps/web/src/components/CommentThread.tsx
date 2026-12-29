@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthModal";
 import { AuthorLink } from "@/components/AuthorLink";
 import { MediaAttach } from "@/components/MediaAttach";
@@ -52,6 +52,7 @@ export function CommentThread({
   onCountChange,
 }: Props) {
   const { ensureAuth, session } = useAuth();
+  const [readState, setReadState] = useState<"loading" | "ready" | "failed">("loading");
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
@@ -65,22 +66,42 @@ export function CommentThread({
   const [error, setError] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
 
-  const load = useCallback(async () => {
+  const pending = useRef<AbortController | null>(null);
+  const load = useCallback(() => {
+    setReadState("loading");
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     const qs = new URLSearchParams({ targetType, targetId });
-    const res = await fetch(`/api/comments?${qs}`, {
+    return fetch("/api/comments?" + qs, {
       cache: "no-store",
       credentials: "same-origin",
+      signal: controller.signal,
+    }).then(async (res) => {
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(data?.comments)) throw new Error();
+      const list = data.comments as Comment[];
+      setComments(list);
+      setReadState("ready");
+      onCountChange?.(countTopLevel(list));
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setComments([]);
+      setReadState("failed");
     });
-    const data = await res.json();
-    if (!res.ok) return;
-    const list = (data.comments ?? []) as Comment[];
-    setComments(list);
-    onCountChange?.(countTopLevel(list));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetType, targetId]);
 
   useEffect(() => {
-    load();
+    const refresh = () => { void load(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      pending.current?.abort();
+      window.removeEventListener("focus", refresh);
+    };
   }, [load]);
 
   async function submit(
@@ -123,7 +144,9 @@ export function CommentThread({
         setError(data.error ?? "Could not post");
         return;
       }
-      const list = (data.comments ?? []) as Comment[];
+      if (!Array.isArray(data?.comments)) throw new Error();
+      const list = data.comments as Comment[];
+      pending.current?.abort();
       setComments(list);
       onCountChange?.(countTopLevel(list));
       if (parentId) {
@@ -182,7 +205,9 @@ export function CommentThread({
         setError(data.error ?? "Could not save");
         return;
       }
-      const list = (data.comments ?? []) as Comment[];
+      if (!Array.isArray(data?.comments)) throw new Error();
+      const list = data.comments as Comment[];
+      pending.current?.abort();
       setComments(list);
       onCountChange?.(countTopLevel(list));
       setEditingId(null);
@@ -211,7 +236,9 @@ export function CommentThread({
         setError(data.error ?? "Could not delete");
         return;
       }
-      const list = (data.comments ?? []) as Comment[];
+      if (!Array.isArray(data?.comments)) throw new Error();
+      const list = data.comments as Comment[];
+      pending.current?.abort();
       setComments(list);
       onCountChange?.(countTopLevel(list));
       if (editingId === id) setEditingId(null);
@@ -258,7 +285,12 @@ export function CommentThread({
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
 
       <ul className="mt-6 space-y-5">
-        {comments.length === 0 && (
+        {readState === "failed" && (
+          <li role="alert">Comments temporarily unavailable.{" "}
+            <button type="button" className="underline" onClick={() => void load()}>Retry</button>
+          </li>
+        )}
+        {readState === "ready" && comments.length === 0 && (
           <li className="text-sm text-muted">No comments yet — start the thread.</li>
         )}
         {comments.map((c) => (

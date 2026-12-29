@@ -267,7 +267,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
     >
       <header className="z-50 shrink-0 border-b border-white/10 bg-chrome/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
         <div
-          className="mx-auto flex items-center gap-3 px-3 sm:px-4 lg:px-3"
+          className="mx-auto flex items-center gap-1 px-2 min-[360px]:gap-3 min-[360px]:px-3 sm:px-4 lg:px-3"
           style={{
             height: `${layout.headerHeightRem}rem`,
             maxWidth: documentFocus ? undefined : layout.maxWidthPx,
@@ -285,15 +285,13 @@ export function PortalShell({ children }: { children: ReactNode }) {
 
           <Link
             href={portalHref("/")}
-            className="group min-w-0 shrink"
+            className="group flex shrink-0 items-center"
             aria-label={copy.homeAriaLabel}
           >
             <BrandLogo
-              size="sm"
-              withWordmark
-              wordmarkClassName="hidden lg:inline"
+              size="md"
               onDark
-              className="transition group-hover:opacity-90 [&_span.font-display]:text-lg sm:[&_span.font-display]:text-xl"
+              className="transition group-hover:opacity-90"
               priority
             />
           </Link>

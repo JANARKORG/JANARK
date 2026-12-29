@@ -1,5 +1,6 @@
 package org.janark.app.ui.auth
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,9 +60,9 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(painterResource(R.drawable.janark_logo), contentDescription = "Janark", modifier = Modifier.size(88.dp))
+        Image(painterResource(if (c.background.toC().luminance() < 0.4f) R.drawable.janark_logo_white else R.drawable.janark_logo), contentDescription = "Janark", modifier = Modifier.size(88.dp))
         Spacer16()
-        Text("Janark", fontFamily = FontFamily.Serif, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, color = c.foreground.toC())
+        Text("Janark", fontFamily = FontFamily.SansSerif, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = c.foreground.toC())
         Text("Verify by phone to $reason", color = c.muted.toC(), modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
         Text(
             "Your number is never shown. You appear as an anonymity ID (jn-xxxxxxxx).",

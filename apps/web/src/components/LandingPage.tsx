@@ -95,7 +95,7 @@ export function LandingPage() {
 
         <div className="px-6 py-8 sm:px-9 sm:py-10">
           {/* Hero block */}
-          <p className="mt-0 font-display text-4xl leading-none tracking-tight text-navy sm:text-5xl">
+          <p className="mt-0 janark-wordmark text-4xl leading-none text-navy sm:text-5xl">
             {brand.name}
           </p>
 

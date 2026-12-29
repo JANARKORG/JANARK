@@ -16,9 +16,25 @@ fi
 mkdir -p /data /app/apps/web/public/uploads
 export DATABASE_URL="${DATABASE_URL:-file:/data/janark.db}"
 
-echo "[janark] syncing Prisma schema → ${DATABASE_URL}"
 cd /app
-./node_modules/.bin/prisma db push --schema=prisma/schema.prisma --accept-data-loss
+case "$DATABASE_URL" in
+  file:/*) ;;
+  *) echo "[janark] expected an absolute SQLite file URL" >&2; exit 1 ;;
+esac
+if [ ! -s "${DATABASE_URL#file:}" ]; then
+  echo "[janark] provision the SQLite database before starting" >&2
+  exit 1
+fi
+if ! ./node_modules/.bin/prisma migrate diff --from-config-datasource --to-schema=prisma/schema.prisma --exit-code; then
+  echo "[janark] schema check failed. Review the database before deploying." >&2
+  exit 1
+fi
+
+# Prisma schema diffs cannot verify custom consent triggers or migration history.
+if [ "$(node scripts/sqlite-preflight.mjs "${DATABASE_URL#file:}")" != "migration-managed-current" ]; then
+  echo "[janark] database preflight failed. Check migration history and consent triggers." >&2
+  exit 1
+fi
 
 echo "[janark] starting Next.js (@janark/web) on :${PORT:-3000}"
 cd /app/apps/web

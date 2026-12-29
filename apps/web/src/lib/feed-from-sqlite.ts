@@ -1,7 +1,33 @@
+import { civicAuthorsReady, displayAnonLabel, linkedAuthors } from "@/lib/identity";
 import { prisma } from "@/lib/db";
-import { topicTagsOnly } from "@/lib/hashtags";
+import { storedTopicTags, topicTagsOnly } from "@/lib/hashtags";
 import type { FeedCandidate } from "@/lib/trending";
-import { mirrorFeedCard } from "@/lib/services";
+
+// Read only columns shared by the old and new schemas during rollout.
+const cardFields = {
+  id: true, title: true, body: true, publicId: true, locationLevel: true,
+  village: true, town: true, city: true, district: true, state: true, country: true,
+  authorLabel: true, authorAnonId: true, authorHash: true, mediaUrl: true, mediaType: true, createdAt: true,
+} as const;
+
+export async function feedColumns() {
+  const [columns] = await prisma.$queryRaw<{ tags: bigint; history: bigint }[]>`
+    SELECT EXISTS(SELECT 1 FROM pragma_table_info('CitizenReport') WHERE name='topicTagsJson') AS tags,
+           EXISTS(SELECT 1 FROM pragma_table_info('PublicDemand') WHERE name='historicalSupportCount') AS history
+  `;
+  // A dev server can retain a Prisma singleton from before client regeneration.
+  return {
+    tags: columns.tags && prisma.projectionJob ? { topicTagsJson: true as const } : {},
+    history: columns.history && prisma.petitionVersion ? { historicalSupportCount: true as const } : {},
+  };
+}
+
+export function confirmedVotes(row: { supportCount: number; historicalSupportCount?: number }) {
+  // No consent backfill means no signatures verifiable against the current wording.
+  return typeof row.historicalSupportCount === "number"
+    ? Math.max(0, row.supportCount - row.historicalSupportCount)
+    : 0;
+}
 
 export type SqliteFeedCard = FeedCandidate & {
   href: string;
@@ -19,6 +45,7 @@ export type SqliteFeedCard = FeedCandidate & {
 
 type LoadOpts = {
   limit: number;
+  entityId?: string;
   typeRaw?: string;
   q?: string;
   tag?: string;
@@ -27,8 +54,6 @@ type LoadOpts = {
   district?: string;
   city?: string;
   town?: string;
-  /** When true, also write cards into Mongo (best-effort). */
-  backfillMongo?: boolean;
 };
 
 function matchesQ(
@@ -105,19 +130,26 @@ export async function loadFeedFromSqlite(
   const tag = opts.tag?.trim() ?? "";
   const typeRaw = opts.typeRaw ?? "all";
 
+  const columns = await feedColumns();
   const [issues, demands, reports, proposals, notices, shares, memes] =
     await Promise.all([
       wantType(typeRaw, "issue")
         ? prisma.issue.findMany({ orderBy: { createdAt: "desc" }, take })
         : Promise.resolve([]),
       wantType(typeRaw, "petition")
-        ? prisma.publicDemand.findMany({ orderBy: { createdAt: "desc" }, take })
+        ? prisma.publicDemand.findMany({
+            where: { id: opts.entityId }, orderBy: { createdAt: "desc" }, take,
+            select: { ...cardFields, ask: true, category: true, supportCount: true, ...columns.history },
+          })
         : Promise.resolve([]),
       wantType(typeRaw, "report")
-        ? prisma.citizenReport.findMany({ orderBy: { createdAt: "desc" }, take })
+        ? prisma.citizenReport.findMany({
+            where: { id: opts.entityId }, orderBy: { createdAt: "desc" }, take,
+            select: { ...cardFields, type: true, upvotes: true, ...columns.tags },
+          })
         : Promise.resolve([]),
       wantType(typeRaw, "proposal")
-        ? prisma.proposal.findMany({ orderBy: { createdAt: "desc" }, take })
+        ? prisma.proposal.findMany({ where: { id: opts.entityId }, orderBy: { createdAt: "desc" }, take })
         : Promise.resolve([]),
       wantType(typeRaw, "notice")
         ? prisma.notice.findMany({ orderBy: { createdAt: "desc" }, take })
@@ -137,9 +169,18 @@ export async function loadFeedFromSqlite(
         : Promise.resolve([]),
     ]);
 
+  const linked = await linkedAuthors([...reports, ...demands, ...notices, ...shares, ...memes]);
+  const [issueLinks, proposalLinks] = await civicAuthorsReady()
+    ? await Promise.all([
+        prisma.issueAuthor.findMany({ where: { issueId: { in: issues.map(i => i.id) } } }),
+        prisma.proposalAuthor.findMany({ where: { proposalId: { in: proposals.map(p => p.id) } } }),
+      ]) : [[], []];
+  const issueAuthors = new Map(issueLinks.map(r => [r.issueId, r.anonId]));
+  const proposalAuthors = new Map(proposalLinks.map(r => [r.proposalId, r.anonId]));
   const cards: SqliteFeedCard[] = [];
 
   for (const issue of issues) {
+    const owner = issueAuthors.get(issue.id);
     const tags = topicTagsOnly([issue.category]);
     if (!matchesTag(tags, tag)) continue;
     if (!matchesQ([issue.title, issue.summary, issue.category], q)) continue;
@@ -155,8 +196,8 @@ export async function loadFeedFromSqlite(
       hot: Boolean(issue.trendingRank),
       tags,
       refId: issue.slug,
-      author: "Citizen",
-      authorAnonId: null,
+      author: owner ? displayAnonLabel(owner) : "Citizen",
+      authorAnonId: owner ?? null,
       mediaUrl: issue.mediaUrl,
       mediaType: issue.mediaType,
       locationLevel: null,
@@ -167,6 +208,7 @@ export async function loadFeedFromSqlite(
   }
 
   for (const demand of demands) {
+    if (!linked(demand)) continue;
     if (!matchesLoc(demand, opts)) continue;
     const tags = topicTagsOnly([
       "petition",
@@ -186,7 +228,7 @@ export async function loadFeedFromSqlite(
       publicId: demand.publicId,
       href: `/petitions/${demand.id}`,
       meta: `${demand.category ?? "petition"} · petition`,
-      votes: demand.supportCount,
+      votes: confirmedVotes(demand),
       hot: true,
       tags,
       refId: demand.id,
@@ -206,8 +248,10 @@ export async function loadFeedFromSqlite(
   }
 
   for (const report of reports) {
+    if (!linked(report)) continue;
     if (!matchesLoc(report, opts)) continue;
     const tags = topicTagsOnly([
+      ...storedTopicTags(report.topicTagsJson),
       report.type,
       report.locationLevel,
       report.state ?? "India",
@@ -243,6 +287,7 @@ export async function loadFeedFromSqlite(
   }
 
   for (const proposal of proposals) {
+    const owner = proposalAuthors.get(proposal.id);
     if (!matchesLoc(proposal, opts)) continue;
     const tags = topicTagsOnly(["vote"]);
     if (!matchesTag(tags, tag)) continue;
@@ -259,8 +304,8 @@ export async function loadFeedFromSqlite(
       hot: true,
       tags,
       refId: proposal.id,
-      author: "Citizen",
-      authorAnonId: null,
+      author: owner ? displayAnonLabel(owner) : "Citizen",
+      authorAnonId: owner ?? null,
       mediaUrl: proposal.mediaUrl,
       mediaType: proposal.mediaType,
       locationLevel: proposal.locationLevel,
@@ -275,6 +320,7 @@ export async function loadFeedFromSqlite(
   }
 
   for (const notice of notices) {
+    if (!linked(notice)) continue;
     const tags = topicTagsOnly([notice.target, "notice"]);
     if (!matchesTag(tags, tag)) continue;
     if (!matchesQ([notice.title, notice.description, notice.target], q)) {
@@ -305,6 +351,7 @@ export async function loadFeedFromSqlite(
   }
 
   for (const share of shares) {
+    if (!linked(share)) continue;
     if (!matchesLoc(share, opts)) continue;
     const tags = topicTagsOnly(["share", "community"]);
     if (!matchesTag(tags, tag)) continue;
@@ -342,6 +389,7 @@ export async function loadFeedFromSqlite(
   }
 
   for (const meme of memes) {
+    if (!linked(meme)) continue;
     const tagList = meme.tags.map((t) => t.hashtag.tag);
     const tags = topicTagsOnly(["meme", ...tagList]);
     if (!matchesTag(tags, tag)) continue;
@@ -378,40 +426,7 @@ export async function loadFeedFromSqlite(
     return tb - ta;
   });
 
-  const sliced = cards.slice(0, take);
-
-  if (opts.backfillMongo && sliced.length > 0) {
-    void Promise.all(
-      sliced.map((c) =>
-        mirrorFeedCard({
-          type: (c.type as "discussion") || "discussion",
-          title: c.title || "",
-          excerpt: c.excerpt || "",
-          body: c.body ?? undefined,
-          publicId: c.publicId ?? undefined,
-          href: c.href,
-          meta: c.meta,
-          votes: c.votes ?? 0,
-          hot: Boolean(c.hot),
-          tags: Array.isArray(c.tags) ? c.tags.map(String) : [],
-          refId: c.refId ?? undefined,
-          author: c.author,
-          authorAnonId: c.authorAnonId ?? undefined,
-          mediaUrl: c.mediaUrl ?? undefined,
-          mediaType: (c.mediaType as "image" | "gif" | "video") || undefined,
-          locationLevel: c.locationLevel ?? undefined,
-          village: c.village ?? undefined,
-          town: c.town ?? undefined,
-          city: c.city ?? undefined,
-          district: c.district ?? undefined,
-          state: c.state ?? undefined,
-          country: c.country ?? undefined,
-        }),
-      ),
-    ).catch(() => null);
-  }
-
-  return sliced;
+  return cards.filter((card) => matchesLoc(card, opts)).slice(0, take);
 }
 
 export async function sqliteFeedTypeCounts(): Promise<Record<string, number>> {

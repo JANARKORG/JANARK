@@ -67,7 +67,6 @@
       "feed.item_open",
       "engage.vote",
       "engage.comment",
-      "content.flag",
       "social.share",
       "follow.toggle",
       "auth.otp_request",

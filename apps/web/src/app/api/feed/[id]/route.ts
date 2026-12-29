@@ -1,3 +1,5 @@
+import { linkedCards } from "@/lib/linked-cards";
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectMongo } from "@/lib/mongo";
@@ -27,7 +29,7 @@ export async function GET(req: Request, ctx: Ctx) {
   }
   await connectMongo();
   const post = await FeedPost.findById(id).lean();
-  if (!post) {
+  if (!post || !(await linkedCards([post]))(post)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -63,6 +65,8 @@ export async function GET(req: Request, ctx: Ctx) {
 
 /** Author edits own feed discussion */
 export async function PATCH(req: Request, ctx: Ctx) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const { id } = await ctx.params;
   if (!isValidId(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -123,6 +127,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
 /** Author deletes own feed discussion */
 export async function DELETE(req: Request, ctx: Ctx) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const { id } = await ctx.params;
   if (!isValidId(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

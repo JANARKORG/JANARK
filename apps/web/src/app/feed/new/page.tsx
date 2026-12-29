@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useAuth } from "@/components/AuthModal";
+import { useCreateDraft } from "@/components/useCreateDraft";
+import { DraftSessionCheck, useHydratedSession, useAuth } from "@/components/AuthModal";
 import { HashtagInput } from "@/components/HashtagInput";
 import { MediaAttach } from "@/components/MediaAttach";
 import { PostTermsAccept } from "@/components/PostTermsAccept";
@@ -12,13 +13,19 @@ import { termsPayload } from "@/lib/civic-post-terms";
 import { portalHref } from "@/lib/paths";
 
 export default function NewDiscussionPage() {
+  const {sessionReady, session} = useHydratedSession();
+  if (!sessionReady) return <DraftSessionCheck />;
+  return <DiscussionDraft key={session?.anonId ?? "guest"} />;
+}
+
+const empty = { title: "", body: "", kind: "opinion", mediaUrl: "", hashtags: [] as string[] };
+
+function DiscussionDraft() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [kind, setKind] = useState("opinion");
-  const [mediaUrl, setMediaUrl] = useState("");
-  const [hashtags, setHashtags] = useState<string[]>([]);
+  const { draft, patch, draftNote, saveDraftNow, clearDraft } =
+    useCreateDraft("janark-discussion-draft-v1", empty);
+  const { title, body, kind, mediaUrl, hashtags } = draft;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
@@ -60,6 +67,8 @@ export default function NewDiscussionPage() {
           : data.discussion?.publicId
             ? `/p/${data.discussion.publicId}`
             : "/feed";
+      if (!data.discussion?.id) throw new Error("Missing discussion ID");
+      clearDraft();
       router.push(portalHref(href));
     } catch {
       setError("Network error");
@@ -94,7 +103,7 @@ export default function NewDiscussionPage() {
           <input
             required
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => patch({ title: e.target.value })}
             placeholder="What should people talk about?"
             className="mt-1.5 w-full border border-line bg-white px-3 py-2 text-navy outline-none focus:border-amber"
           />
@@ -106,7 +115,7 @@ export default function NewDiscussionPage() {
           </span>
           <select
             value={kind}
-            onChange={(e) => setKind(e.target.value)}
+            onChange={(e) => patch({ kind: e.target.value })}
             className="mt-1.5 w-full border border-line bg-white px-3 py-2 text-navy"
           >
             <option value="opinion">Opinion</option>
@@ -123,14 +132,18 @@ export default function NewDiscussionPage() {
             required
             rows={5}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => patch({ body: e.target.value })}
             placeholder="Share a fact, news, or opinion…"
             className="mt-1.5 w-full border border-line bg-white px-3 py-2 text-navy outline-none focus:border-amber"
           />
         </label>
 
-        <MediaAttach value={mediaUrl} onChange={setMediaUrl} />
-        <HashtagInput value={hashtags} onChange={setHashtags} />
+        <MediaAttach value={mediaUrl} onChange={mediaUrl => patch({ mediaUrl })} />
+        <HashtagInput value={hashtags} onChange={hashtags => patch({ hashtags })} />
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <button type="button" onClick={saveDraftNow} className="underline">Save draft</button>
+          <span role="status">{draftNote ?? "Drafts stay in this tab. Reattach unfinished uploads."}</span>
+        </div>
         <PostTermsAccept
           accepted={acceptedTerms}
           onAcceptedChange={setAcceptedTerms}

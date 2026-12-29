@@ -1,3 +1,6 @@
+import { linkedCards } from "@/lib/linked-cards";
+import { commentVisibilityReady } from "@/lib/comment-visibility";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { connectMongo } from "@/lib/mongo";
 import { FeedPost, Trend } from "@/lib/mongo-models";
@@ -26,6 +29,8 @@ import { publicAuthorFromVoterKey } from "@/lib/identity";
 import { allocatePublicPostId, publicPostHref } from "@/lib/public-id";
 import {
   loadFeedFromSqlite,
+  confirmedVotes,
+  feedColumns,
   sqliteFeedTypeCounts,
 } from "@/lib/feed-from-sqlite";
 
@@ -105,7 +110,7 @@ async function loadCivicEngagement(posts: FeedCandidate[], since: Date) {
     targetId: { in: g.targetIds },
   }));
 
-  const [votes, comments, flagRows] = await Promise.all([
+  const [votes, comments] = await Promise.all([
     prisma.engagementVote.findMany({
       where: {
         OR: orClause,
@@ -119,8 +124,9 @@ async function loadCivicEngagement(posts: FeedCandidate[], since: Date) {
         createdAt: true,
       },
     }),
-    prisma.engagementComment.findMany({
+    (await commentVisibilityReady()) ? prisma.engagementComment.findMany({
       where: {
+        holds: { none: {} },
         OR: orClause,
         createdAt: { gte: since },
       },
@@ -135,12 +141,7 @@ async function loadCivicEngagement(posts: FeedCandidate[], since: Date) {
         downvotes: true,
         createdAt: true,
       },
-    }),
-    prisma.contentFlag.groupBy({
-      by: ["targetType", "targetId"],
-      where: { OR: orClause },
-      _count: { _all: true },
-    }),
+    }) : [],
   ]);
 
   const events: EngageEvent[] = [];
@@ -165,35 +166,57 @@ async function loadCivicEngagement(posts: FeedCandidate[], since: Date) {
     });
   }
 
-  const flags = flagRows.map((f) => ({
-    targetType: f.targetType,
-    targetId: f.targetId,
-    count: f._count._all,
-  }));
+  // Unreviewed complaints are private intake, not evidence for ranking.
+  return { events, flags: [] };
+}
 
-  return { events, flags };
+async function sqliteFeed(req: Request) {
+  const params = new URL(req.url).searchParams;
+  const type = params.get("type")?.trim().toLowerCase() || "all";
+  const tag = params.get("tag");
+  const unavailable = () => liveJson({
+    error: "This feed requires the full discovery service", posts: [], hashtags: [],
+    typeCounts: {}, locations: { countries: [], states: [], districts: [], cities: [], towns: [] },
+  }, { status: 503 });
+  if (params.get("hot") === "1" || tag || type === "discussion" ||
+      (type !== "all" && !TYPES.has(type))) return unavailable();
+  const q = params.get("q")?.trim() || "";
+  const cards = await loadFeedFromSqlite({
+    typeRaw: type, q, limit: Math.max(1, Math.min(80, Math.trunc(Number(params.get("limit"))) || 40)),
+    country: params.get("country")?.trim(), state: params.get("state")?.trim(),
+    district: params.get("district")?.trim(), city: params.get("city")?.trim(), town: params.get("town")?.trim(),
+  });
+  return liveJson({
+    posts: cards.map((card) => ({
+      id: String(card._id), publicId: card.publicId, type: card.type, title: card.title,
+      excerpt: card.excerpt, href: card.href, meta: card.meta, votes: card.votes, hot: card.hot,
+      author: card.author, authorAnonId: card.authorAnonId, tags: card.tags, refId: card.refId,
+      mediaUrl: card.mediaUrl, mediaType: card.mediaType, locationLevel: card.locationLevel,
+      village: card.village, town: card.town, city: card.city, district: card.district,
+      state: card.state, country: card.country, createdAt: card.createdAt, civicScore: null,
+    })),
+    sort: "latest", ranking: { model: "chronological" }, degraded: true, source: "sqlite",
+    type, tag: null, q: q || null, hashtags: [], typeCounts: await sqliteFeedTypeCounts(),
+    locations: { countries: [], states: [], districts: [], cities: [], towns: [] },
+  });
 }
 
 export async function GET(req: Request) {
+  const rawLimit = new URL(req.url).searchParams.get("limit");
+  if (rawLimit !== null && (!/^[1-9][0-9]*$/.test(rawLimit) || Number(rawLimit) > 80)) {
+    return NextResponse.json({ error: "limit must be an integer from 1 to 80" }, { status: 400 });
+  }
   try {
     await connectMongo();
-  } catch {
-    return liveJson(
-      {
-        error: "Feed temporarily unavailable",
-        posts: [],
-        hashtags: [],
-        typeCounts: {},
-        locations: {
-          countries: [],
-          states: [],
-          districts: [],
-          cities: [],
-        },
-      },
-      { status: 503 },
-    );
+    return await mongoFeed(req);
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "unknown";
+    console.warn("[feed] using limited SQLite view", name);
+    return sqliteFeed(req);
   }
+}
+
+async function mongoFeed(req: Request) {
   const { searchParams } = new URL(req.url);
   const hotFlag = searchParams.get("hot");
   const q = searchParams.get("q")?.trim() ?? "";
@@ -393,11 +416,30 @@ export async function GET(req: Request) {
     civicScore?: number;
   };
 
-  let rankedPosts = rawPosts as Ranked[];
+  const candidates = rawPosts as Ranked[];
+  let rankedPosts = candidates.filter(await linkedCards(candidates));
   let civicMeta: { mode: CivicSortMode; scored: number } | null = null;
 
+  // Pre-migration mirrors may still include signatures with unknown wording.
+  const petitionIds = rankedPosts
+    .filter((p) => p.refId && p.href === "/petitions/" + p.refId)
+    .map((p) => String(p.refId));
+  if (petitionIds.length) {
+    const rows = await prisma.publicDemand.findMany({
+      where: { id: { in: petitionIds } },
+      select: { id: true, supportCount: true, ...(await feedColumns()).history },
+    });
+    const counts = new Map(rows.map((row) =>
+      [row.id, confirmedVotes(row)] as const));
+    rankedPosts = rankedPosts.flatMap((post) => {
+      if (!post.refId || post.href !== "/petitions/" + post.refId) return [post];
+      const votes = counts.get(post.refId);
+      return votes === undefined ? [] : [{ ...post, votes }];
+    });
+  }
+
   // Mongo mirror empty (e.g. in-memory fallback after Docker loss) → SQLite SoT
-  if (rankedPosts.length === 0) {
+  if (rankedPosts.length === 0 && hotFlag !== "1" && !tag) {
     const fromSqlite = await loadFeedFromSqlite({
       limit: candidateLimit,
       typeRaw,
@@ -408,7 +450,6 @@ export async function GET(req: Request) {
       district,
       city,
       town,
-      backfillMongo: true,
     });
     rankedPosts = fromSqlite as Ranked[];
   }
@@ -565,8 +606,12 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  await connectMongo();
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
+  await connectMongo();
   const gate = await guardAnonymousWrite({
     action: "feed-post",
     body,
@@ -657,6 +702,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const paused = requireCapability("reactions");
+  if (paused) return paused;
   await connectMongo();
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({

@@ -1,3 +1,7 @@
+import { linkedCards } from "@/lib/linked-cards";
+import { linkedAuthors } from "@/lib/identity";
+import { confirmedVotes, feedColumns } from "@/lib/feed-from-sqlite";
+import { ballotOptions, storedChoice, tallyBallots } from "./ballot";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
 import {
@@ -69,7 +73,7 @@ export function mapProposal(row: {
     argumentsFor: JSON.parse(row.argumentsFor) as string[],
     argumentsAgainst: JSON.parse(row.argumentsAgainst) as string[],
     voteType: row.voteType as "likert" | "checklist" | "preference",
-    options: row.options ? (JSON.parse(row.options) as string[]) : undefined,
+    options: row.voteType === "likert" ? undefined : ballotOptions(row),
     // Do not surface stored seed percentages — live tallies come from Vote rows
     results: undefined as Record<string, number> | undefined,
     totalVotes: row.totalVotes,
@@ -144,7 +148,7 @@ export async function getLiveStats() {
 export async function computeIssueLiveMetrics(slug: string) {
   const proposals = await prisma.proposal.findMany({
     where: { issueSlug: slug },
-    select: { id: true },
+    select: { id: true, voteType: true, options: true },
   });
   const proposalIds = proposals.map((p) => p.id);
 
@@ -153,7 +157,7 @@ export async function computeIssueLiveMetrics(slug: string) {
       proposalIds.length
         ? prisma.vote.findMany({
             where: { proposalId: { in: proposalIds } },
-            select: { choice: true },
+            select: { choice: true, proposalId: true },
           })
         : Promise.resolve([]),
       prisma.engagementVote.findMany({
@@ -187,36 +191,23 @@ export async function computeIssueLiveMetrics(slug: string) {
   const downs = allEngage.filter((v) => v.value === -1).length;
   const comments = issueComments + proposalComments;
 
-  // Likert / preference → star contribution
+  const byId = new Map(proposals.map(p => [p.id, { proposal: p, options: ballotOptions(p) }]));
+  let validVotes = 0;
   let likertSum = 0;
   let likertN = 0;
-  for (const v of pollVotes) {
-    let parsed: string | string[] = v.choice;
-    try {
-      parsed = JSON.parse(v.choice) as string | string[];
-    } catch {
-      parsed = v.choice;
-    }
-    const choices = Array.isArray(parsed) ? parsed : [parsed];
-    for (const c of choices) {
-      const score =
-        c === "strongly_support"
-          ? 5
-          : c === "support"
-            ? 4
-            : c === "neutral"
-              ? 3
-              : c === "oppose"
-                ? 2
-                : c === "strongly_oppose"
-                  ? 1
-                  : 3;
-      likertSum += score;
+  for (const vote of pollVotes) {
+    const ballot = byId.get(vote.proposalId);
+    if (!ballot) continue;
+    const choice = storedChoice(ballot.proposal, vote.choice, ballot.options);
+    if (choice === null) continue;
+    validVotes++;
+    if (ballot.proposal.voteType === "likert" && typeof choice === "string") {
+      likertSum += ballot.options.length - ballot.options.indexOf(choice);
       likertN++;
     }
   }
 
-  const voteCount = pollVotes.length + ups + comments;
+  const voteCount = validVotes;
   const engageTotal = ups + downs;
   const engageStars =
     engageTotal === 0 ? null : Math.max(1, Math.min(5, (ups / engageTotal) * 5));
@@ -229,11 +220,9 @@ export async function computeIssueLiveMetrics(slug: string) {
     rating = Math.round(likertStars * 10) / 10;
   } else if (engageStars != null) {
     rating = Math.round(engageStars * 10) / 10;
-  } else if (comments > 0) {
-    rating = 3; // discussion without votes yet
   }
 
-  return { voteCount, rating, ups, downs, comments, pollVotes: pollVotes.length };
+  return { voteCount, rating, ups, downs, comments, pollVotes: validVotes };
 }
 
 /** Persist live issue metrics so list sort stays accurate */
@@ -305,6 +294,7 @@ export async function computeLiveStateSignals(): Promise<LiveStateSignal[]> {
         title: true,
         category: true,
         supportCount: true,
+        historicalSupportCount: true,
         upvotes: true,
         downvotes: true,
         commentCount: true,
@@ -359,8 +349,8 @@ export async function computeLiveStateSignals(): Promise<LiveStateSignal[]> {
     bump(
       d.state,
       d.category || d.title,
-      1 + d.supportCount + d.upvotes + d.commentCount,
-      d.upvotes + d.supportCount,
+      1 + d.supportCount - d.historicalSupportCount + d.upvotes + d.commentCount,
+      d.upvotes + d.supportCount - d.historicalSupportCount,
       d.downvotes,
     );
   }
@@ -410,39 +400,12 @@ export async function computeLiveStateSignals(): Promise<LiveStateSignal[]> {
 
 
 /** Aggregate real ballots for a proposal into percentages */
-export async function getLiveVoteTallies(proposalId: string) {
+export async function getLiveVoteTallies(proposal: { id: string; voteType: string; options: string | null }) {
   const votes = await prisma.vote.findMany({
-    where: { proposalId },
+    where: { proposalId: proposal.id },
     select: { choice: true },
   });
-  if (votes.length === 0) {
-    return { liveVotes: 0, results: null as Record<string, number> | null };
-  }
-
-  const counts: Record<string, number> = {};
-  for (const v of votes) {
-    let parsed: string | string[] = v.choice;
-    try {
-      parsed = JSON.parse(v.choice) as string | string[];
-    } catch {
-      parsed = v.choice;
-    }
-    if (Array.isArray(parsed)) {
-      for (const c of parsed) {
-        counts[c] = (counts[c] ?? 0) + 1;
-      }
-    } else {
-      counts[parsed] = (counts[parsed] ?? 0) + 1;
-    }
-  }
-
-  const totalForPct = Object.values(counts).reduce((a, b) => a + b, 0) || 1;
-  const results: Record<string, number> = {};
-  for (const [key, n] of Object.entries(counts)) {
-    results[key] = Math.round((n / totalForPct) * 100);
-  }
-
-  return { liveVotes: votes.length, results };
+  return tallyBallots(proposal, votes);
 }
 
 export async function bumpMongoStats(_partial: {
@@ -677,6 +640,7 @@ export async function getDashboardData(filters: DashboardFilters = {}) {
     showReports
       ? prisma.citizenReport.findMany({
           where: reportWhere,
+          omit: { topicTagsJson: true },
           orderBy: [{ upvotes: "desc" }, { createdAt: "desc" }],
           take: 10,
         })
@@ -684,6 +648,8 @@ export async function getDashboardData(filters: DashboardFilters = {}) {
     showDemands
       ? prisma.publicDemand.findMany({
           where: demandWhere,
+          select: { id: true, title: true, supportCount: true, city: true, town: true,
+            district: true, state: true, authorAnonId: true, authorHash: true, ...(await feedColumns()).history },
           orderBy: [{ supportCount: "desc" }, { createdAt: "desc" }],
           take: 10,
         })
@@ -887,7 +853,7 @@ export async function getDashboardData(filters: DashboardFilters = {}) {
     stats: scopedStats,
     filtersApplied: filtered,
     topIssues: liveIssues,
-    topReports: reports.map((r) => ({
+    topReports: reports.filter(await linkedAuthors(reports)).map((r) => ({
       id: r.id,
       title: r.title,
       type: r.type,
@@ -895,10 +861,10 @@ export async function getDashboardData(filters: DashboardFilters = {}) {
       href: `/reports/${r.id}`,
       place: [r.city || r.town, r.district, r.state].filter(Boolean).join(", "),
     })),
-    topDemands: demands.map((d) => ({
+    topDemands: demands.filter(await linkedAuthors(demands)).map((d) => ({
       id: d.id,
       title: d.title,
-      supportCount: d.supportCount,
+      supportCount: confirmedVotes(d),
       href: `/petitions/${d.id}`,
       place: [d.city || d.town, d.district, d.state].filter(Boolean).join(", "),
     })),
@@ -919,7 +885,7 @@ export async function getDashboardData(filters: DashboardFilters = {}) {
       href: a.href,
       createdAt: a.createdAt,
     })),
-    hotFeed: feedHot.map((f) => ({
+    hotFeed: feedHot.filter(await linkedCards(feedHot)).map((f) => ({
       id: String(f._id),
       type: f.type,
       title: f.title,

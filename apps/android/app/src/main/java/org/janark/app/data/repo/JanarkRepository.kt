@@ -95,11 +95,9 @@ class JanarkRepository(
     }
 
     suspend fun verifyOtp(phone: String, code: String): Outcome<UiSession> {
-        val visitor = session.visitorId()
         val body = writePayload {
             put("phone", phone)
             put("code", code)
-            put("visitorId", visitor)
         }
         return when (val r = call("Invalid OTP") { verifyOtp(body) }) {
             is Outcome.Ok -> {
@@ -146,11 +144,12 @@ class JanarkRepository(
     suspend fun loadDemand(id: String): Outcome<DemandDetailResponse> =
         call("Petition not found") { demand(id) }
 
-    suspend fun signDemand(id: String, fullName: String, postalCode: String, phone: String) =
+    suspend fun signDemand(id: String, versionId: String, fullName: String, postalCode: String, phone: String) =
         call<DemandSignResponse>("Could not sign") {
             signDemand(
                 id,
                 writePayload {
+                    put("versionId", versionId)
                     put("fullName", fullName)
                     put("postalCode", postalCode)
                     put("phone", phone)
@@ -190,9 +189,13 @@ class JanarkRepository(
     suspend fun myBallot(id: String): Outcome<MyVoteResponse> =
         call("Could not load your vote") { myBallot(id) }
 
-    suspend fun castBallot(id: String, choice: kotlinx.serialization.json.JsonElement): Outcome<CastVoteResponse> =
+    suspend fun castBallot(id: String, definitionId: String, requestId: String, choice: kotlinx.serialization.json.JsonElement): Outcome<CastVoteResponse> =
         call("Could not cast vote") {
-            castBallot(id, writePayload { putJson("choice", choice) })
+            castBallot(id, writePayload {
+                putIf("definitionId", definitionId)
+                putIf("requestId", requestId)
+                putJson("choice", choice)
+            })
         }
 
     suspend fun loadShare(id: String): Outcome<ShareDetailResponse> =

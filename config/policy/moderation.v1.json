@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "maxReasonLength": 500,
+  "transitions": {
+    "pending": ["claim"],
+    "claim": ["release", "escalate", "dismiss", "restrict"],
+    "restrict": ["restore"],
+    "restore": ["reopen"],
+    "release": ["claim"],
+    "escalate": ["claim"],
+    "dismiss": ["reopen"],
+    "reopen": ["claim"]
+  },
+  "reasons": [
+    {
+      "id": "spam",
+      "label": "Spam or scam"
+    },
+    {
+      "id": "harassment",
+      "label": "Harassment or hate"
+    },
+    {
+      "id": "misinformation",
+      "label": "Misinformation"
+    },
+    {
+      "id": "doxxing",
+      "label": "Personal info / doxxing"
+    },
+    {
+      "id": "illegal",
+      "label": "Illegal content"
+    },
+    {
+      "id": "unrelated",
+      "label": "Unrelated to this platform"
+    },
+    {
+      "id": "other",
+      "label": "Other"
+    }
+  ],
+  "urgentReasons": [
+    "harassment",
+    "doxxing",
+    "illegal"
+  ],
+  "triageMinutes": {
+    "urgent": 15,
+    "routine": 720
+  },
+  "pageSize": 25,
+  "maxDetailLength": 500,
+  "maxTargetLength": 512
+}

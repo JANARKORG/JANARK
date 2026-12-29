@@ -56,10 +56,11 @@ COPY --from=builder /app/apps/web/src/generated ./apps/web/src/generated
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 
-# prisma is a devDependency; ensure CLI exists after prune for boot-time db push
+# prisma is a devDependency; ensure CLI exists after prune for read-only schema comparison
 RUN npm install prisma@7.9.0 --omit=dev --no-save \
   && rm -rf /root/.npm
 
+COPY scripts/sqlite-preflight.mjs ./scripts/sqlite-preflight.mjs
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
   && mkdir -p /data /app/apps/web/public/uploads \

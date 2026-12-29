@@ -339,6 +339,12 @@ async function main() {
     "README",
   );
 
+  for (const [platform, source] of [["Android", androidAll], ["iOS", iosAll]]) {
+    for (const field of ["definitionId", "minimumSelections", "maximumSelections", "excludedVotes"]) {
+      record(platform + " ballot " + field, source.split(field).length >= 3, "model and usage");
+    }
+    record(platform + " ballot review", source.includes("Voting paused pending review."), "legacy poll fallback");
+  }
   const failed = rows.filter((r) => !r.ok);
   console.log("");
   console.log(

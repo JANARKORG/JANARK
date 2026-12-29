@@ -35,11 +35,8 @@ async function resolveMongoUri(): Promise<string> {
 
   if (configured) {
     if (await probeUri(configured)) return configured;
-    if (isProductionRuntime()) {
-      throw new Error(`Cannot reach MONGODB_URI (${configured})`);
-    }
-    // Dev: configured URI down (e.g. Docker/Colima stopped) → in-memory
-    return startMemoryServer();
+    // A temporary server would acknowledge writes that never reached the configured store.
+    throw new Error("Cannot reach configured MongoDB");
   }
 
   if (isProductionRuntime()) {
@@ -53,11 +50,17 @@ async function resolveMongoUri(): Promise<string> {
 
 export async function connectMongo() {
   if (mongoose.connection.readyState === 1) return mongoose;
+  if (globalForMongo.mongoosePromise && mongoose.connection.readyState === 0) {
+    // A cached resolved promise is not proof of connectivity after an outage.
+    const connection = await globalForMongo.mongoosePromise;
+    if (Number(connection.connection.readyState) !== 1) throw new Error("MongoDB disconnected");
+    return connection;
+  }
   if (!globalForMongo.mongoosePromise) {
     globalForMongo.mongoosePromise = (async () => {
       const uri = await resolveMongoUri();
       mongoose.set("strictQuery", true);
-      await mongoose.connect(uri);
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
       return mongoose;
     })().catch((err) => {
       globalForMongo.mongoosePromise = undefined;

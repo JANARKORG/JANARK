@@ -1,60 +1,109 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Proposal } from "@/lib/types";
-import { getPhoneSession } from "@/lib/client-id";
 import { DemoBadge, NonBindingLabel } from "@/components/Ui";
 import { SocialShare } from "@/components/SocialShare";
-import { useAuth } from "@/components/AuthModal";
+import { useAuth, useHydratedSession } from "@/components/AuthModal";
 
-const LIKERT = [
-  { value: "strongly_support", label: "Strongly Support" },
-  { value: "support", label: "Support" },
-  { value: "neutral", label: "Neutral" },
-  { value: "oppose", label: "Oppose" },
-  { value: "strongly_oppose", label: "Strongly Oppose" },
-] as const;
+import { LIKERT } from "@/lib/ballot";
 
 export function VoteForm({ proposal }: { proposal: Proposal }) {
-  const { ensureAuth, session, refreshSession } = useAuth();
+  const { sessionReady, session } = useHydratedSession();
+  // Discard every personal field, including pending request IDs, on identity changes.
+  const owner = sessionReady ? session?.anonId ?? "guest" : "checking";
+  return <BallotForm key={proposal.id + ":" + owner} proposal={proposal} />;
+}
+
+function BallotForm({ proposal }: { proposal: Proposal }) {
+  const { ensureAuth } = useAuth();
+  const { session, sessionReady } = useHydratedSession();
+  const pending = useRef<{ payload: string; key: string; choice: string | string[] } | null>(null);
   const [choice, setChoice] = useState<string>("");
   const [checks, setChecks] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [prior, setPrior] = useState<string | string[] | null>(null);
+  const [ballot, setBallot] = useState<{
+    state: string; definitionId?: string; opensAt?: string; closesAt?: string;
+  } | null>(null);
+  const open = ballot?.state === "open";
+  const [excluded, setExcluded] = useState(0);
   const [liveVotes, setLiveVotes] = useState<number | null>(null);
   const [liveResults, setLiveResults] = useState<Record<string, number> | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const phoneReady = !!session || !!getPhoneSession();
+  const phoneReady = Boolean(session);
+  const [attempt, setAttempt] = useState(0);
+  const [lookup, setLookup] = useState<"loading" | "ready" | "failed">(
+    phoneReady ? "loading" : "ready",
+  );
 
   useEffect(() => {
-    refreshSession();
-    fetch(`/api/votes/me?proposalId=${encodeURIComponent(proposal.id)}`, {
-      cache: "no-store",
-      credentials: "same-origin",
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.vote?.choice != null) {
-          const c = data.vote.choice;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    if (phoneReady) {
+      fetch("/api/votes/me?proposalId=" + encodeURIComponent(proposal.id), {
+        cache: "no-store", credentials: "same-origin", signal: requestSignal,
+      }).then(async (res) => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (signal.aborted) return;
+        if (data.vote !== null) {
+          const c = data.vote?.choice;
+          if (typeof c !== "string" && !(Array.isArray(c) && c.every((v: unknown) => typeof v === "string"))) {
+            throw new Error();
+          }
+          // A lost update can leave an older choice on file. Never present
+          // that choice as confirmation of the pending replacement.
+          const attempted = pending.current?.choice;
+          if (attempted !== undefined && JSON.stringify(attempted) !== JSON.stringify(c)) {
+            setSubmitted(false);
+            setPrior(null);
+            setError("Your previous vote is still on file. Review your new choice and submit again.");
+            setLookup("ready");
+            return;
+          }
+          pending.current = null;
           setPrior(c);
           setSubmitted(true);
-          if (Array.isArray(c)) setChecks(c);
-          else setChoice(String(c));
+          if (Array.isArray(c) && proposal.voteType === "preference") {
+            if (c.length === 1) setChoice(c[0]);
+          } else if (Array.isArray(c)) setChecks(c);
+          else setChoice(c);
+        } else {
+          setPrior(null);
+          setSubmitted(false);
         }
-      })
-      .catch(() => {});
+        setLookup("ready");
+      }).catch(() => { if (!signal.aborted) setLookup("failed"); });
+    }
 
-    fetch(`/api/votes/${proposal.id}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => {
+    fetch("/api/votes/" + encodeURIComponent(proposal.id), { cache: "no-store", signal: requestSignal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (signal.aborted) return;
+        const status = data.ballot;
+        if (!["open", "scheduled", "closed", "review", "paused"].includes(status?.state) ||
+            (status.state === "open" && !status.definitionId)) throw new Error();
+        setBallot(status);
         if (typeof data.liveVotes === "number") setLiveVotes(data.liveVotes);
-        if (data.results) setLiveResults(data.results);
+        if ("results" in data) setLiveResults(data.results);
+        if (typeof data.excludedVotes === "number") setExcluded(data.excludedVotes);
       })
-      .catch(() => {});
-  }, [proposal.id, refreshSession]);
+      .catch(() => { if (!signal.aborted) setBallot({ state: "unavailable" }); });
+    return () => controller.abort();
+  }, [proposal.id, proposal.voteType, phoneReady, attempt]);
+
+  function retry() {
+    setError(null);
+    setBallot(null);
+    setLookup(phoneReady ? "loading" : "ready");
+    setAttempt(n => n + 1);
+  }
 
   function toggleCheck(opt: string) {
     setChecks((prev) =>
@@ -64,6 +113,7 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!open || saving || !sessionReady || lookup !== "ready") return;
     setError(null);
     const voterKey = ensureAuth("cast your vote");
     if (!voterKey) return;
@@ -77,23 +127,32 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
 
     setSaving(true);
     try {
+      const serialized = JSON.stringify([proposal.id, ballot.definitionId, payload]);
+      if (pending.current?.payload !== serialized) pending.current = { payload: serialized, key: crypto.randomUUID(), choice: payload };
       const res = await fetch(`/api/votes/${proposal.id}`, {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ choice: payload, website: "" }),
+        body: JSON.stringify({ definitionId: ballot?.definitionId, choice: payload, requestId: pending.current.key, website: "" }),
       });
       const data = await res.json();
+      if (res.status >= 500 || res.status === 408) throw new Error();
       if (!res.ok) {
+        if (data.state) setBallot({ state: data.state });
         setError(data.error ?? "Could not save vote");
         return;
       }
+      if (data?.ok !== true || typeof data.replayed !== "boolean") throw new Error();
       setSubmitted(true);
+      pending.current = null;
       setPrior(payload);
       if (typeof data.liveVotes === "number") setLiveVotes(data.liveVotes);
-      if (data.results) setLiveResults(data.results);
+      if ("results" in data) setLiveResults(data.results);
+      if (typeof data.excludedVotes === "number") setExcluded(data.excludedVotes);
     } catch {
-      setError("Network error — is the database running?");
+      setError("Your vote could not be confirmed. Check its status before trying again.");
+      setLookup("failed");
     } finally {
       setSaving(false);
     }
@@ -107,23 +166,36 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
           <DemoBadge />
         </div>
         <NonBindingLabel className="mb-5" />
+        {excluded > 0 && (
+          <p role="status">{excluded} ballots excluded because their choices could not be verified.</p>
+        )}
         {liveVotes != null && (
           <p className="mb-4 text-xs text-muted">
-            {liveVotes.toLocaleString("en-IN")} anonymous phone-verified votes
+            {liveVotes.toLocaleString("en-IN")} valid ballots
           </p>
         )}
 
         {error && <p className="mb-3 text-sm text-danger">{error}</p>}
-        {!phoneReady && (
-          <p className="mb-3 text-sm text-muted">
-            Browse freely — when you submit, we&apos;ll ask for a phone OTP and
-            keep you fully anonymous.
-          </p>
+        <p role="status" className="text-sm text-muted">
+          {!ballot ? "Checking voting availability…" :
+            ballot.state === "scheduled" ? `Voting opens ${ballot.opensAt ? new Date(ballot.opensAt).toLocaleString() : "later"}.` :
+            ballot.state === "closed" ? "Voting has closed." :
+            ballot.state === "unavailable" ? "Voting availability could not be checked." :
+            ballot.state === "paused" ? "Voting is temporarily paused." :
+            !open ? "Voting is paused pending review." :
+            ballot.closesAt ? `Voting closes ${new Date(ballot.closesAt).toLocaleString()}.` : "Voting is open."}
+        </p>
+        {lookup === "failed" && !error && <p role="alert">Your previous vote could not be checked.</p>}
+        {lookup === "loading" && <p role="status">Checking your vote…</p>}
+        {(lookup === "failed" || ballot?.state === "unavailable") && (
+          <button type="button" className="underline" onClick={retry}>Retry</button>
         )}
+        {!sessionReady && <button type="button" onClick={() => window.dispatchEvent(new Event("janark:refresh-session"))}>Check session again</button>}
+        {open && sessionReady && !phoneReady && <p>Verify your phone to vote.</p>}
 
         {submitted && prior != null ? (
           <div className="space-y-3">
-            <p className="text-sm text-success">Your anonymous vote is saved.</p>
+            <p className="text-sm text-success">Your vote is saved.</p>
             <p className="text-sm text-muted">
               You selected:{" "}
               <span className="font-medium text-navy">
@@ -133,15 +205,16 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
             <button
               type="button"
               className="text-sm text-link underline-offset-2 hover:underline"
+              disabled={!open}
               onClick={() => setSubmitted(false)}
             >
               Change vote
             </button>
           </div>
         ) : (
-          <form onSubmit={onSubmit} className="space-y-4">
+          open && sessionReady && lookup === "ready" && <form onSubmit={onSubmit} className="space-y-4">
             {proposal.voteType === "likert" && (
-              <fieldset className="space-y-2">
+              <fieldset disabled={saving} className="space-y-2">
                 <legend className="sr-only">Support level</legend>
                 {LIKERT.map((opt) => (
                   <label
@@ -163,7 +236,7 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
             )}
 
             {proposal.voteType === "checklist" && proposal.options && (
-              <fieldset className="space-y-2">
+              <fieldset disabled={saving} className="space-y-2">
                 <legend className="mb-2 text-sm font-medium text-navy">
                   Should candidates have:
                 </legend>
@@ -185,9 +258,9 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
             )}
 
             {proposal.voteType === "preference" && proposal.options && (
-              <fieldset className="space-y-2">
+              <fieldset disabled={saving} className="space-y-2">
                 <legend className="mb-2 text-sm font-medium text-navy">
-                  Preferred background
+                  Choose one option
                 </legend>
                 {proposal.options.map((opt) => (
                   <label
@@ -213,7 +286,7 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
               disabled={saving}
               className="bg-chrome px-5 py-2.5 text-sm font-medium text-on-chrome transition hover:bg-chrome-mid disabled:opacity-60"
             >
-              {saving ? "Saving…" : "Submit anonymous vote"}
+              {saving ? "Saving…" : "Submit vote"}
             </button>
           </form>
         )}
@@ -245,8 +318,8 @@ export function VoteForm({ proposal }: { proposal: Proposal }) {
                 ))}
             </ul>
             <p className="mt-3 text-xs text-muted">
-              From {liveVotes.toLocaleString("en-IN")} anonymous phone-verified
-              votes
+              Percent of {liveVotes.toLocaleString("en-IN")} valid ballots, rounded to whole percentages.
+              {proposal.voteType === "checklist" && " Participants can select multiple options, so totals may exceed 100%."}
             </p>
           </div>
         )}

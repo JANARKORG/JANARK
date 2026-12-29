@@ -1,3 +1,4 @@
+import { AuthorLink } from "@/components/AuthorLink";
 import Link from "next/link";
 import { FeedMediaPreview } from "@/components/FeedMediaPreview";
 import {
@@ -76,6 +77,7 @@ export function Stars({ rating }: { rating: number }) {
 
 export function FeedCard({
   id,
+  authorAnonId,
   type,
   title,
   excerpt,
@@ -95,6 +97,7 @@ export function FeedCard({
   blurMedia,
 }: {
   id?: string;
+  authorAnonId?: string | null;
   type: string;
   title: string;
   excerpt: string;
@@ -115,6 +118,7 @@ export function FeedCard({
   blurMedia?: boolean;
 }) {
   const cardHref = (() => {
+    if (id?.startsWith("sqlite:") && href) return href;
     if (publicId) return `/p/${publicId}`;
     const h = (href || "").trim();
     if (!h || h === "/feed" || h.startsWith("/feed?")) {
@@ -134,10 +138,7 @@ export function FeedCard({
     votes != null ? metricLabel(kind.metric, votes) : null;
 
   return (
-    <Link
-      href={portalHref(cardHref)}
-      className="group relative block py-8 transition first:pt-2"
-    >
+    <article className="group relative block py-8 transition first:pt-2">
       <span
         className={`absolute left-0 top-8 bottom-8 w-[3px] rounded-full ${kind.bar} opacity-80 transition group-hover:opacity-100`}
         aria-hidden
@@ -154,6 +155,9 @@ export function FeedCard({
               Trending
             </span>
           ) : null}
+          {authorAnonId && (
+            <AuthorLink anonId={authorAnonId} className="relative z-10 text-link hover:underline" />
+          )}
           {when ? <span className="text-muted">{when}</span> : null}
           {where ? (
             <span className="text-muted">
@@ -163,7 +167,9 @@ export function FeedCard({
         </div>
 
         <h3 className="font-display mt-3 max-w-2xl text-[1.35rem] leading-snug tracking-tight text-navy transition group-hover:text-navy-mid sm:text-[1.75rem]">
-          {cleanTitle}
+          <Link href={portalHref(cardHref)} className="after:absolute after:inset-0">
+            {cleanTitle}
+          </Link>
         </h3>
 
         {excerpt?.trim() ? (
@@ -174,6 +180,8 @@ export function FeedCard({
 
         {mediaUrl ? (
           <FeedMediaPreview
+            key={mediaUrl + String(blurMedia)}
+            alt={cleanTitle || "Post attachment"}
             mediaUrl={mediaUrl}
             mediaType={mediaType}
             blur={Boolean(blurMedia)}
@@ -192,7 +200,7 @@ export function FeedCard({
           ) : null}
         </div>
       </div>
-    </Link>
+    </article>
   );
 }
 

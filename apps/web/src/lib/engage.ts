@@ -1,3 +1,5 @@
+import { linkedCards } from "@/lib/linked-cards";
+import { linkedAuthors } from "@/lib/identity";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
 import { FeedPost } from "@/lib/mongo-models";
@@ -32,37 +34,27 @@ export async function assertTargetExists(
   targetType: EngageTarget,
   targetId: string,
 ): Promise<boolean> {
+  const select = { id: true } as const;
   switch (targetType) {
     case "meme":
-      return Boolean(await prisma.meme.findUnique({ where: { id: targetId } }));
+      return Boolean(await prisma.meme.findUnique({ where: { id: targetId }, select }));
     case "report":
-      return Boolean(
-        await prisma.citizenReport.findUnique({ where: { id: targetId } }),
-      );
+      return Boolean(await prisma.citizenReport.findUnique({ where: { id: targetId }, select }));
     case "demand":
-      return Boolean(
-        await prisma.publicDemand.findUnique({ where: { id: targetId } }),
-      );
+      return Boolean(await prisma.publicDemand.findUnique({ where: { id: targetId }, select }));
     case "notice":
-      return Boolean(
-        await prisma.notice.findUnique({ where: { id: targetId } }),
-      );
+      return Boolean(await prisma.notice.findUnique({ where: { id: targetId }, select }));
     case "issue":
-      return Boolean(
-        await prisma.issue.findUnique({ where: { slug: targetId } }),
-      );
+      return Boolean(await prisma.issue.findUnique({ where: { slug: targetId }, select }));
     case "proposal":
-      return Boolean(
-        await prisma.proposal.findUnique({ where: { id: targetId } }),
-      );
+      return Boolean(await prisma.proposal.findUnique({ where: { id: targetId }, select }));
     case "comment":
-      return Boolean(
-        await prisma.engagementComment.findUnique({ where: { id: targetId } }),
-      );
+      return Boolean(await prisma.engagementComment.findUnique({ where: { id: targetId, holds: { none: {} } }, select }));
     case "feed": {
+      if (targetId.startsWith("sqlite:")) return false;
       await connectMongo();
       const post = await FeedPost.findById(targetId).lean();
-      return Boolean(post);
+      return !!post && (await linkedCards([post]))(post);
     }
     default:
       return false;
@@ -99,12 +91,11 @@ async function applyParentVoteDelta(
       break;
     case "demand":
       await prisma.publicDemand.update({
+        select: { id: true },
         where: { id: targetId },
         data: {
           upvotes: { increment: upDelta },
           downvotes: { increment: downDelta },
-          // supportCount mirrors upvotes for list compatibility
-          supportCount: { increment: upDelta },
         },
       });
       break;
@@ -145,6 +136,8 @@ async function applyParentVoteDelta(
       break;
   }
 
+  // Petition and proposal feed totals are signatures and ballots, never reactions.
+  if (targetType === "demand" || targetType === "proposal") return;
   const net = upDelta - downDelta;
   if (net !== 0 && targetType !== "feed" && targetType !== "comment") {
     await connectMongo();
@@ -262,6 +255,7 @@ export async function getEngageCounts(
     }
     case "report": {
       const row = await prisma.citizenReport.findUnique({
+        select: { upvotes: true, downvotes: true, commentCount: true },
         where: { id: targetId },
       });
       if (row) {
@@ -273,10 +267,11 @@ export async function getEngageCounts(
     }
     case "demand": {
       const row = await prisma.publicDemand.findUnique({
+        select: { upvotes: true, downvotes: true, commentCount: true },
         where: { id: targetId },
       });
       if (row) {
-        upvotes = row.upvotes || row.supportCount;
+        upvotes = row.upvotes;
         downvotes = row.downvotes;
         commentCount = row.commentCount;
       }
@@ -383,7 +378,7 @@ export async function createEngageComment(opts: {
 
   if (parentId) {
     const parent = await prisma.engagementComment.findUnique({
-      where: { id: parentId },
+      where: { id: parentId, holds: { none: {} } },
     });
     if (!parent || parent.targetType !== targetType || parent.targetId !== targetId) {
       throw new Error("Invalid reply parent");
@@ -447,7 +442,7 @@ export async function updateEngageComment(opts: {
   mediaType?: MediaType | null;
 }) {
   const row = await prisma.engagementComment.findUnique({
-    where: { id: opts.commentId },
+    where: { id: opts.commentId, holds: { none: {} } },
   });
   if (!row) throw new Error("Not found");
   if (!row.authorHash || row.authorHash !== opts.voterKey) {
@@ -468,7 +463,7 @@ export async function updateEngageComment(opts: {
   }
 
   return prisma.engagementComment.update({
-    where: { id: opts.commentId },
+    where: { id: opts.commentId, holds: { none: {} } },
     data: {
       body:
         text ||
@@ -484,7 +479,7 @@ export async function deleteEngageComment(opts: {
   voterKey: string;
 }) {
   const row = await prisma.engagementComment.findUnique({
-    where: { id: opts.commentId },
+    where: { id: opts.commentId, holds: { none: {} } },
   });
   if (!row) throw new Error("Not found");
   if (!row.authorHash || row.authorHash !== opts.voterKey) {
@@ -509,11 +504,14 @@ export async function deleteEngageComment(opts: {
   }
   const ids = [...toDelete];
 
-  await prisma.engagementVote.deleteMany({
-    where: { targetType: "comment", targetId: { in: ids } },
-  });
-  await prisma.engagementComment.deleteMany({
-    where: { id: { in: ids } },
+  await prisma.$transaction(async (tx) => {
+    if (await tx.commentHold.findFirst({ where: { commentId: { in: ids } } })) {
+      throw new Error("Forbidden");
+    }
+    await tx.engagementVote.deleteMany({
+      where: { targetType: "comment", targetId: { in: ids } },
+    });
+    await tx.engagementComment.deleteMany({ where: { id: { in: ids } } });
   });
 
   // Top-level comment removed → decrement parent counter
@@ -544,6 +542,7 @@ async function bumpCommentCount(
       break;
     case "demand":
       await prisma.publicDemand.update({
+        select: { id: true },
         where: { id: targetId },
         data: { commentCount: { increment: delta } },
       });
@@ -604,7 +603,7 @@ export async function listEngageComments(
   voterKey?: string | null,
 ): Promise<PublicComment[]> {
   const rows = await prisma.engagementComment.findMany({
-    where: { targetType, targetId },
+    where: { targetType, targetId, holds: { none: {} } },
     orderBy: { createdAt: "asc" },
   });
 
@@ -621,7 +620,9 @@ export async function listEngageComments(
   }
 
   const byId = new Map<string, PublicComment>();
+  const linked = await linkedAuthors(rows);
   for (const r of rows) {
+    if (!linked(r)) continue;
     byId.set(r.id, {
       id: r.id,
       body: r.body,
@@ -643,8 +644,8 @@ export async function listEngageComments(
 
   const roots: PublicComment[] = [];
   for (const c of byId.values()) {
-    if (c.parentId && byId.has(c.parentId)) {
-      byId.get(c.parentId)!.replies.push(c);
+    if (c.parentId) {
+      byId.get(c.parentId)?.replies.push(c);
     } else {
       roots.push(c);
     }

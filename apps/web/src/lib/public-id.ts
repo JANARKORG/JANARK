@@ -24,9 +24,12 @@ function randomLetters(n = 3): string {
  * Allocate the next public post id for today.
  * Format: jnk-{yymmdd}-{3 random letters}-{0001+index}
  */
-export async function allocatePublicPostId(now = new Date()): Promise<string> {
+export async function allocatePublicPostId(
+  now = new Date(),
+  db: Pick<typeof prisma, "publicIdCounter"> = prisma,
+): Promise<string> {
   const day = yymmdd(now);
-  const row = await prisma.publicIdCounter.upsert({
+  const row = await db.publicIdCounter.upsert({
     where: { day },
     create: { day, count: 1 },
     update: { count: { increment: 1 } },

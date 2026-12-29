@@ -158,8 +158,20 @@ data class FeedDetailResponse(
 data class HashtagsResponse(val hashtags: List<HashtagDto> = emptyList())
 
 @Serializable
+data class SignatureReceipt(
+    val versionId: String? = null,
+    val wording: String,
+    val signedAt: String,
+)
+
+@Serializable
 data class DemandDto(
     val id: String,
+    val versionId: String? = null,
+    val revision: Int? = null,
+    val acceptingSignatures: Boolean = false,
+    val historicalSupportCount: Int = 0,
+    val currentVersionSupportCount: Int = 0,
     val publicId: String? = null,
     val title: String = "",
     val body: String = "",
@@ -193,6 +205,7 @@ data class DemandsResponse(val demands: List<DemandDto> = emptyList(), val error
 
 @Serializable
 data class DemandDetailResponse(
+    val receipt: SignatureReceipt? = null,
     val demand: DemandDto? = null,
     val supportedByMe: Boolean = false,
     val isMine: Boolean = false,
@@ -201,6 +214,7 @@ data class DemandDetailResponse(
 
 @Serializable
 data class DemandSignResponse(
+    val receipt: SignatureReceipt? = null,
     val ok: Boolean = false,
     val alreadySupported: Boolean = false,
     val demand: DemandDto? = null,
@@ -294,7 +308,27 @@ data class IssueDetailResponse(
 )
 
 @Serializable
+data class BallotOptionDto(val id: String, val value: String)
+
+@Serializable
+data class BallotDto(
+    val state: String = "review",
+    val definitionId: String? = null,
+    val opensAt: String? = null,
+    val closesAt: String? = null,
+    val minimumSelections: Int? = null,
+    val maximumSelections: Int? = null,
+    val options: List<BallotOptionDto> = emptyList(),
+) {
+    val open: Boolean get() = state == "open" && !definitionId.isNullOrBlank() &&
+        options.isNotEmpty() && minimumSelections != null && maximumSelections != null &&
+        minimumSelections in 1..maximumSelections && maximumSelections <= options.size
+}
+
+@Serializable
 data class ProposalDto(
+    val ballot: BallotDto? = null,
+    val excludedVotes: Int = 0,
     val id: String,
     val title: String = "",
     val description: String = "",
@@ -332,6 +366,7 @@ data class MyVoteDto(
 
 @Serializable
 data class CastVoteResponse(
+    val excludedVotes: Int = 0,
     val ok: Boolean = false,
     val liveVotes: Int = 0,
     val results: Map<String, Double>? = null,

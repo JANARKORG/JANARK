@@ -1,27 +1,32 @@
-import { NextResponse } from "next/server";
+import { requireCapability } from "@/lib/capabilities";
 import { prisma } from "@/lib/db";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail, liveJson } from "@/lib/http";
 import { isEngageTarget } from "@/lib/engage";
-import { recordActivity } from "@/lib/services";
+import policy from "../../../../../../config/policy/moderation.v1.json";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-const REASONS = new Set([
-  "spam",
-  "harassment",
-  "misinformation",
-  "doxxing",
-  "illegal",
-  "unrelated",
-  "other",
-]);
+const receipt = { id: true, createdAt: true } as const;
 
 /** POST — anonymously flag a post, comment, or reply */
 export async function POST(req: Request) {
-  const body = (await req.json()) as Record<string, unknown>;
+  const paused = requireCapability("flags");
+  if (paused) return paused;
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return liveJson({ error: "Invalid request" }, { status: 400 });
+  }
+  try {
+    return await submit(req, body);
+  } catch {
+    return liveJson({ error: "Receipt unavailable. Retry the same report." }, { status: 503 });
+  }
+}
+
+async function submit(req: Request, body: Record<string, unknown>) {
   const gate = await guardAnonymousWrite({
     action: "content-flag",
     body,
@@ -32,65 +37,33 @@ export async function POST(req: Request) {
   });
   if (!gate.ok) return guardFail(gate);
 
-  const targetType = String(body.targetType ?? "").trim();
-  const targetId = String(body.targetId ?? "").trim();
-  const reason = String(body.reason ?? "").trim();
-  const detail =
-    typeof body.detail === "string" ? body.detail.trim().slice(0, 500) : null;
-  const reporterKey = String(body.voterKey ?? "").trim();
-
-  if (!isEngageTarget(targetType) || !targetId) {
-    return NextResponse.json(
-      { error: "targetType and targetId required" },
-      { status: 400 },
-    );
-  }
-  if (!REASONS.has(reason)) {
-    return NextResponse.json({ error: "Invalid reason" }, { status: 400 });
+  const reporterKey = gate.voterKey;
+  if (!reporterKey) return liveJson({ error: "Authentication required" }, { status: 401 });
+  const targetType = typeof body.targetType === "string" ? body.targetType.trim() : "";
+  const targetId = typeof body.targetId === "string" ? body.targetId.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const detail = typeof body.detail === "string" ? body.detail.trim() : "";
+  if (!isEngageTarget(targetType) || !targetId || targetId.length > policy.maxTargetLength ||
+      !policy.reasons.some((r) => r.id === reason) ||
+      (body.detail != null && typeof body.detail !== "string") || detail.length > policy.maxDetailLength) {
+    return liveJson({ error: "Invalid target, reason or explanation" }, { status: 400 });
   }
 
-  const existing = await prisma.contentFlag.findUnique({
-    where: {
-      targetType_targetId_reporterKey: {
-        targetType,
-        targetId,
-        reporterKey,
-      },
-    },
-  });
-  if (existing) {
-    return liveJson({
-      ok: true,
-      alreadyReported: true,
-      message: "You already reported this",
+  const key = { targetType, targetId, reporterKey };
+  try {
+    const row = await prisma.contentFlag.create({
+      data: { ...key, reason, detail: detail || null },
+      select: receipt,
     });
+    return liveJson({ ok: true, alreadyReported: false, receipt: row }, { status: 201 });
+  } catch (error) {
+    if ((error as { code?: string })?.code !== "P2002") throw error;
+    const row = await prisma.contentFlag.findUnique({
+      where: { targetType_targetId_reporterKey: key },
+      select: receipt,
+    });
+    if (!row) throw error;
+    return liveJson({ ok: true, alreadyReported: true, receipt: row,
+      message: "Earlier report kept. New details were not saved." });
   }
-
-  await prisma.contentFlag.create({
-    data: {
-      targetType,
-      targetId,
-      reason,
-      detail: detail || null,
-      reporterKey,
-    },
-  });
-
-  await recordActivity({
-    kind: "discussion",
-    summary: `Content flagged (${reason})`,
-    href: "/",
-    meta: { targetType, targetId, reason },
-  });
-
-  const { trackInteraction } = await import("@/lib/interactions");
-  trackInteraction({
-    name: "content.flag",
-    req,
-    targetType,
-    targetId,
-    props: { reason },
-  });
-
-  return liveJson({ ok: true, alreadyReported: false }, { status: 201 });
 }

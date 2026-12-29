@@ -399,3 +399,9 @@ svg {
   transform: translateY(-1px);
 }
 
+
+.janark-wordmark {
+  font-family: var(--font-manrope), system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}

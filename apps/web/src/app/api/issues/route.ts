@@ -1,3 +1,4 @@
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -12,7 +13,7 @@ import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail } from "@/lib/http";
 import { requireCivicPostTerms } from "@/lib/civic-post-terms";
 import { parseOptionalMedia } from "@/lib/media";
-import { publicAuthorFromVoterKey } from "@/lib/identity";
+import { civicAuthorsReady, publicAuthorFromVoterKey } from "@/lib/identity";
 import { allocatePublicPostId } from "@/lib/public-id";
 import {
   buildFeedTags,
@@ -43,7 +44,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
   const gate = await guardAnonymousWrite({
     action: "issue-create",
     body,
@@ -75,11 +80,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: media.error }, { status: 400 });
   }
 
+  if (!await civicAuthorsReady()) {
+    return NextResponse.json({ error: "Publishing temporarily unavailable" }, { status: 503 });
+  }
   const author = await publicAuthorFromVoterKey(String(body.voterKey ?? ""));
+  if (!author) return NextResponse.json({ error: "Profile required" }, { status: 401 });
   const publicId = await allocatePublicPostId();
 
   const issue = await prisma.issue.create({
     data: {
+      attribution: { create: { anonId: author.authorAnonId } },
       publicId,
       slug,
       title,
@@ -117,8 +127,8 @@ export async function POST(req: Request) {
     hot: true,
     tags: buildFeedTags([category], topics),
     refId: slug,
-    author: author?.authorLabel ?? "Citizen",
-    authorAnonId: author?.authorAnonId,
+    author: author.authorLabel,
+    authorAnonId: author.authorAnonId,
     body: summary,
     mediaUrl: media.mediaUrl ?? undefined,
     mediaType: media.mediaType ?? undefined,

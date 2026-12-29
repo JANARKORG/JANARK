@@ -1,7 +1,10 @@
 "use client";
 
+import { usePublicList } from "@/components/usePublicList";
+import { reportLevels } from "@/lib/report-levels";
+import { useBrowseFilter } from "@/components/useBrowseFilter";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense } from "react";
 import {
   FeedAdBreak,
   useFeedAdBreakIndexes,
@@ -22,27 +25,19 @@ type Report = {
 };
 
 export default function ReportsPage() {
-  const [reports, setReports] = useState<Report[]>([]);
-  const [type, setType] = useState("");
-  const [level, setLevel] = useState("");
-  const [q, setQ] = useState("");
-  const [loading, setLoading] = useState(true);
+  return <Suspense fallback={<p role="status">Loading…</p>}><Browse /></Suspense>;
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (type) params.set("type", type);
-    if (level) params.set("level", level);
-    if (q.trim()) params.set("q", q.trim());
-    const res = await fetch(`/api/reports?${params}`, { cache: "no-store" });
-    const data = await res.json();
-    setReports(data.reports ?? []);
-    setLoading(false);
-  }, [type, level, q]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+function Browse() {
+  const [type, setType] = useBrowseFilter("type", ["issue", "crime", "problem", "other"]);
+  const [level, setLevel] = useBrowseFilter("level", reportLevels);
+  const [q, setQ] = useBrowseFilter("q");
+  const params = new URLSearchParams();
+  if (type) params.set("type", type);
+  if (level) params.set("level", level);
+  if (q.trim()) params.set("q", q.trim());
+  const { items: reports, load, loading, failure } =
+    usePublicList<Report>("/api/reports?" + params, "reports");
 
   const adBreaks = useFeedAdBreakIndexes(reports.length, `${type}|${level}|${q}`);
 
@@ -59,30 +54,33 @@ export default function ReportsPage() {
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <select
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-          className="border border-line bg-white px-3 py-2 text-sm"
-        >
-          <option value="">All types</option>
-          <option value="issue">Issue</option>
-          <option value="crime">Crime</option>
-          <option value="problem">Problem</option>
-          <option value="other">Other</option>
-        </select>
-        <select
-          value={level}
-          onChange={(e) => setLevel(e.target.value)}
-          className="border border-line bg-white px-3 py-2 text-sm"
-        >
-          <option value="">All levels</option>
-          <option value="village">Village</option>
-          <option value="block">Block</option>
-          <option value="district">District</option>
-          <option value="state">State</option>
-          <option value="national">National</option>
-          <option value="country">Country</option>
-        </select>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Report type
+          <select aria-label="Report type"
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            className="border border-line bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All types</option>
+            <option value="issue">Issue</option>
+            <option value="crime">Crime</option>
+            <option value="problem">Problem</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Report location level
+          <select aria-label="Report location level"
+            value={level}
+            onChange={(e) => setLevel(e.target.value)}
+            className="border border-line bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All levels</option>
+            {reportLevels.map(value => (
+              <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>
+            ))}
+          </select>
+        </label>
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -99,13 +97,21 @@ export default function ReportsPage() {
       </div>
 
       <div className="mt-10 divide-y divide-line border-y border-line">
+        {failure}
         {loading && (
           <p className="py-8 text-sm text-muted">Loading reports…</p>
         )}
-        {!loading && reports.length === 0 && (
-          <p className="py-8 text-sm text-muted">
-            No reports yet. Be the first from your village.
-          </p>
+        {!failure && !loading && reports.length === 0 && (
+          (q.trim() || type || level) ? (
+            <p className="py-8 text-sm text-muted">
+              No matches for these filters.{" "}
+              <button type="button" className="underline" onClick={() => { setQ(""); setType(""); setLevel(""); }}>Clear search</button>
+            </p>
+          ) : (
+            <p className="py-8 text-sm text-muted">
+              No reports yet. Be the first from your village.
+            </p>
+          )
         )}
         {reports.map((r, index) => (
           <div key={r.id}>

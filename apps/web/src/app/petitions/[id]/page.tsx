@@ -1,3 +1,8 @@
+import { hasLinkedAuthor } from "@/lib/identity";
+import { capabilities } from "@/lib/capabilities";
+import { petitions } from "@/lib/petition-policy";
+import { petitionVersionId } from "@/lib/public-demand";
+import { petitionFields, petitionVersionsAvailable } from "@/lib/petition-read";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -14,14 +19,15 @@ type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const demand = await prisma.publicDemand.findUnique({ where: { id } });
-  return { title: demand?.title ?? "Petition" };
+  const demand = await prisma.publicDemand.findUnique({ where: { id }, select: { title: true, authorHash: true, authorAnonId: true } });
+  return { title: demand && await hasLinkedAuthor(demand) ? demand.title : "Petition" };
 }
 
 export default async function PetitionDetailPage({ params }: Props) {
   const { id } = await params;
-  const demand = await prisma.publicDemand.findUnique({ where: { id } });
-  if (!demand) notFound();
+  const versioned = await petitionVersionsAvailable();
+  const demand = await prisma.publicDemand.findUnique({ where: { id }, select: petitionFields(versioned) });
+  if (!demand || !await hasLinkedAuthor(demand)) notFound();
 
   const locationLabel = [
     demand.village,
@@ -52,13 +58,16 @@ export default async function PetitionDetailPage({ params }: Props) {
         <AuthorLink anonId={demand.authorAnonId} label={demand.authorLabel} /> ·{" "}
         {demand.createdAt.toISOString().slice(0, 10)}
       </p>
-      <PetitionOwnControls
+      {capabilities().features.petitions && versioned && demand.revision && petitions.ownerClose.from.includes(demand.status) && <PetitionOwnControls
+        key={demand.revision}
+        versionId={petitionVersionId(id, demand.revision)}
+        editable={demand.supportCount === 0 && petitions.unsignedChanges.includes(demand.status)}
         id={demand.id}
         authorAnonId={demand.authorAnonId}
         title={demand.title}
         ask={demand.ask}
         body={demand.body}
-      />
+      />}
       <p className="mt-8 whitespace-pre-wrap text-lg leading-relaxed text-navy/90">
         {demand.body}
       </p>
@@ -88,7 +97,7 @@ export default async function PetitionDetailPage({ params }: Props) {
         anonymity ID — phone number is never shown publicly.
       </p>
       <div className="mt-10">
-        <DemandActions demandId={demand.id} supportCount={demand.supportCount} />
+        <DemandActions key={demand.status} demandId={demand.id} supportCount={demand.supportCount} />
       </div>
       <AdSlot placement="post-bottom" />
     </div>

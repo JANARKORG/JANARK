@@ -1,3 +1,5 @@
+import { linkedAuthors } from "@/lib/identity";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -91,7 +93,7 @@ export async function GET(req: Request) {
   });
 
   return NextResponse.json({
-    memes: memes.map((m) => {
+    memes: memes.filter(await linkedAuthors(memes)).map((m) => {
       const myVote =
         Array.isArray(m.votes) && m.votes[0] ? m.votes[0].value : null;
       const { votes: _v, ...rest } = m;
@@ -101,7 +103,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
   const gate = await guardAnonymousWrite({
     action: "meme-create",
     body,

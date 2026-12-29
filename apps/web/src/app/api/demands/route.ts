@@ -1,3 +1,8 @@
+import { linkedAuthors } from "@/lib/identity";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
+import { petitions } from "@/lib/petition-policy";
+import { petitionFields, petitionVersionsAvailable } from "@/lib/petition-read";
+import { publicDemand } from "@/lib/public-demand";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -48,11 +53,6 @@ function locationLabel(d: {
     .join(", ");
 }
 
-function publicDemand<T extends { authorHash?: string | null }>(row: T) {
-  const { authorHash: _drop, ...rest } = row;
-  return rest;
-}
-
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status");
@@ -65,9 +65,10 @@ export async function GET(req: Request) {
   const q = searchParams.get("q");
 
   const demands = await prisma.publicDemand.findMany({
+    select: petitionFields(await petitionVersionsAvailable()),
     where: {
       ...(live
-        ? { status: { in: ["open", "gathering"] } }
+        ? { status: { in: petitions.signature.from } }
         : status
           ? { status }
           : {}),
@@ -93,7 +94,7 @@ export async function GET(req: Request) {
   });
 
   return NextResponse.json({
-    demands: demands.map((d) => ({
+    demands: demands.filter(await linkedAuthors(demands)).map((d) => ({
       ...publicDemand(d),
       locationLabel: locationLabel(d),
     })),
@@ -101,7 +102,14 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("petitions");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
+  if (!await petitionVersionsAvailable()) {
+    return NextResponse.json({ error: "Petition changes are paused pending migration" }, { status: 503 });
+  }
   const gate = await guardAnonymousWrite({
     action: "demand-create",
     body,
@@ -176,7 +184,7 @@ export async function POST(req: Request) {
       mediaType: media.mediaType,
       supportCount: 0,
       upvotes: 0,
-      status: "open",
+      status: petitions.initial,
     },
   });
 

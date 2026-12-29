@@ -1,3 +1,5 @@
+import { smsConfigured } from "./sms";
+
 /**
  * Fail closed in production when secrets / infra are misconfigured.
  * Call once from middleware (and optionally at process start).
@@ -24,7 +26,6 @@ export function assertProductionSecurity(): void {
   ) {
     return;
   }
-  checked = true;
 
   const errors: string[] = [];
 
@@ -47,11 +48,8 @@ export function assertProductionSecurity(): void {
     errors.push("IP_HASH_SALT must be set to a strong unique value (≥24 chars)");
   }
 
-  if (process.env.EXPOSE_DEV_OTP === "1") {
-    // Allowed only with the explicit no-SMS demo override (e.g. local Docker)
-    if (process.env.ALLOW_OTP_WITHOUT_SMS !== "1") {
-      errors.push("EXPOSE_DEV_OTP must not be enabled in production");
-    }
+  if (process.env.EXPOSE_DEV_OTP === "1" || process.env.ALLOW_OTP_WITHOUT_SMS === "1") {
+    errors.push("Development OTP overrides are forbidden in production");
   }
 
   if (!process.env.MONGODB_URI?.trim()) {
@@ -72,16 +70,8 @@ export function assertProductionSecurity(): void {
     }
   }
 
-  // SMS must be configured unless an explicit (dangerous) override is set
-  const smsOk =
-    Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) ||
-    Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID) ||
-    process.env.ALLOW_OTP_WITHOUT_SMS === "1";
-
-  if (!smsOk) {
-    errors.push(
-      "Configure OTP SMS (Twilio or MSG91) or set ALLOW_OTP_WITHOUT_SMS=1 only if you accept that OTP cannot be delivered",
-    );
+  if (!smsConfigured()) {
+    errors.push("Configure an OTP SMS provider (Twilio or MSG91)");
   }
 
   if (errors.length) {
@@ -89,11 +79,9 @@ export function assertProductionSecurity(): void {
       `[Janark security] Refusing to start in production:\n- ${errors.join("\n- ")}`,
     );
   }
+  checked = true;
 }
 
 export function allowDevOtpInResponse(): boolean {
-  if (process.env.EXPOSE_DEV_OTP !== "1") return false;
-  // Local/dev, or production compose demo with ALLOW_OTP_WITHOUT_SMS
-  if (!isProductionRuntime()) return true;
-  return process.env.ALLOW_OTP_WITHOUT_SMS === "1";
+  return !isProductionRuntime() && process.env.EXPOSE_DEV_OTP === "1";
 }

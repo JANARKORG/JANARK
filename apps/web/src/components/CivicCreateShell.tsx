@@ -179,7 +179,7 @@ export function CivicCreateShell({
               Save draft
             </button>
             {draftNote ? (
-              <span className="text-xs text-muted">{draftNote}</span>
+              <span role="status" className="text-xs text-muted">{draftNote}</span>
             ) : null}
           </div>
 

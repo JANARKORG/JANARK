@@ -1,5 +1,7 @@
 "use client";
 
+import { AttachmentImage } from "@/components/AttachmentImage";
+import { AuthorLink } from "@/components/AuthorLink";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -120,9 +122,9 @@ export default function ShareDetailPage() {
               className="mt-4 w-full rounded-xl bg-chrome/5"
             />
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={share.mediaUrl}
+            <AttachmentImage
+              key={share.mediaUrl}
+              url={share.mediaUrl}
               alt=""
               className="mt-4 w-full rounded-xl object-cover"
             />
@@ -134,7 +136,7 @@ export default function ShareDetailPage() {
         </p>
 
         <p className="mt-4 text-sm text-muted">
-          {share.authorLabel}
+          <AuthorLink anonId={share.authorAnonId} label={share.authorLabel} />
           {place ? ` · ${place}` : ""}
           {" · "}
           {new Date(share.createdAt).toLocaleString("en-IN", {

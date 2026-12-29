@@ -1,3 +1,4 @@
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { assertRateLimit, hashClientFingerprint } from "@/lib/anti-bot";
 import { assertSameOrigin } from "@/lib/origin";
@@ -7,8 +8,6 @@ import {
   recordInteraction,
 } from "@/lib/interactions";
 import { isValidVisitorId } from "@/lib/telemetry";
-import { resolveSessionFromRequest } from "@/lib/session";
-import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -19,6 +18,8 @@ export const fetchCache = "force-no-store";
  * Never accepts or returns phone numbers.
  */
 export async function POST(req: Request) {
+  const paused = requireCapability("telemetry");
+  if (paused) return paused;
   const cfg = rules.interactions();
   if (!cfg.enabled) {
     return NextResponse.json({ ok: true, skipped: true });
@@ -55,16 +56,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid visitorId" }, { status: 400 });
   }
 
-  const auth = await resolveSessionFromRequest(req);
-  let anonId: string | null = null;
-  if (auth?.phoneHash) {
-    const identity = await prisma.phoneIdentity.findUnique({
-      where: { phoneHash: auth.phoneHash },
-      select: { anonId: true },
-    });
-    anonId = identity?.anonId ?? null;
-  }
-
   const rawEvents = Array.isArray(body.events) ? body.events : [body];
   const events = rawEvents.slice(0, cfg.maxEventsPerBatch);
   let accepted = 0;
@@ -80,7 +71,6 @@ export async function POST(req: Request) {
       surface: typeof e.surface === "string" ? e.surface : "web",
       visitorId,
       sessionId: typeof e.sessionId === "string" ? e.sessionId : null,
-      anonId,
       path: typeof e.path === "string" ? e.path : null,
       targetType: typeof e.targetType === "string" ? e.targetType : null,
       targetId: typeof e.targetId === "string" ? e.targetId : null,

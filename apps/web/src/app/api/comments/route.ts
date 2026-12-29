@@ -1,3 +1,5 @@
+import { commentVisibilityReady } from "@/lib/comment-visibility";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail, liveJson } from "@/lib/http";
@@ -18,6 +20,9 @@ export const fetchCache = "force-no-store";
 
 /** GET ?targetType=&targetId= → threaded comments (my votes via session cookie) */
 export async function GET(req: Request) {
+  if (!await commentVisibilityReady()) {
+    return liveJson({ error: "Comments temporarily unavailable" }, { status: 503 });
+  }
   const url = new URL(req.url);
   const targetType = url.searchParams.get("targetType") ?? "";
   const targetId = url.searchParams.get("targetId") ?? "";
@@ -37,7 +42,14 @@ export async function GET(req: Request) {
 
 /** POST create comment or reply */
 export async function POST(req: Request) {
+  const paused = requireCapability("comments");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
+  if (!await commentVisibilityReady()) {
+    return liveJson({ error: "Comments temporarily unavailable" }, { status: 503 });
+  }
   const gate = await guardAnonymousWrite({
     action: "engage-comment",
     body,

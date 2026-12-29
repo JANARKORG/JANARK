@@ -45,6 +45,7 @@ export function EngageBar({
   onChange,
 }: Props) {
   const { ensureAuth } = useAuth();
+  const readOnly = targetType === "feed" && targetId.startsWith("sqlite:");
   const [counts, setCounts] = useState<EngageCounts>({
     upvotes: 0,
     downvotes: 0,
@@ -156,7 +157,7 @@ export function EngageBar({
       <div className="flex flex-wrap items-center gap-0.5">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || readOnly}
           onClick={() => vote("upvote")}
           aria-label={`Upvote, ${counts.upvotes}`}
           title="Upvote"
@@ -169,7 +170,7 @@ export function EngageBar({
         </button>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || readOnly}
           onClick={() => vote("downvote")}
           aria-label={`Downvote, ${counts.downvotes}`}
           title="Downvote"
@@ -184,6 +185,7 @@ export function EngageBar({
         </button>
         <button
           type="button"
+          disabled={readOnly}
           onClick={() => setShowComments((v) => !v)}
           aria-label={`Comments, ${counts.commentCount}`}
           title="Comments"
@@ -212,7 +214,8 @@ export function EngageBar({
       </div>
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
 
-      {showComments && (
+      {readOnly && <p className="text-xs text-muted">Feed reactions and comments are paused.</p>}
+      {!readOnly && showComments && (
         <CommentThread
           targetType={targetType}
           targetId={targetId}

@@ -69,7 +69,12 @@ export type UserPreferences = {
 };
 
 /** Full settings blob stored per user (prefs + theme). */
+import { isHighlight } from "./profile-highlight";
+import { isAvatar } from "./avatars";
+
 export type UserSettingsBlob = {
+  highlight?: string;
+  avatarId?: string;
   preferences: UserPreferences;
   themeId: ThemeId;
 };
@@ -131,11 +136,15 @@ export function normalizePreferences(
 export function normalizeSettingsBlob(
   raw?: {
     preferences?: Partial<UserPreferences> | null;
+    highlight?: unknown;
+    avatarId?: unknown;
     themeId?: string | null;
   } | null,
 ): UserSettingsBlob {
   const themeId = isThemeId(raw?.themeId) ? raw!.themeId : DEFAULT_THEME_ID;
   return {
+    ...(isHighlight(raw?.highlight) ? { highlight: raw.highlight } : {}),
+    ...(isAvatar(raw?.avatarId) ? { avatarId: raw.avatarId } : {}),
     preferences: normalizePreferences(raw?.preferences ?? undefined),
     themeId,
   };
@@ -147,6 +156,8 @@ export function parseSettingsJson(json: string | null | undefined): UserSettings
     const parsed = JSON.parse(json) as Record<string, unknown>;
     if (parsed && typeof parsed === "object" && "preferences" in parsed) {
       return normalizeSettingsBlob({
+        highlight: parsed.highlight,
+        avatarId: parsed.avatarId,
         preferences: parsed.preferences as Partial<UserPreferences>,
         themeId: parsed.themeId as string | undefined,
       });

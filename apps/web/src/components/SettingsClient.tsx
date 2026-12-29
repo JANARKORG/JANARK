@@ -6,6 +6,7 @@ import { type ReactNode } from "react";
 import { useAuth } from "@/components/AuthModal";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { ThemePicker } from "@/components/ThemePicker";
+import { clearTabDrafts } from "@/lib/draft-storage";
 import { clearPhoneSession } from "@/lib/client-id";
 import { templates } from "@/lib/config";
 import { portalHref } from "@/lib/paths";
@@ -134,6 +135,7 @@ export function SettingsClient() {
   }
 
   function clearLocalDrafts() {
+    clearTabDrafts();
     try {
       const keys: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -143,7 +145,7 @@ export function SettingsClient() {
         }
       }
       keys.forEach((k) => localStorage.removeItem(k));
-      alert("Local drafts cleared on this device.");
+      alert("Drafts cleared in this tab and legacy browser storage.");
     } catch {
       alert("Could not clear drafts.");
     }

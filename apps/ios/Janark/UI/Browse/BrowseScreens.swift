@@ -50,7 +50,7 @@ struct PetitionsScreen: View {
                             Text(d.ask)
                                 .foregroundStyle(c.muted)
                                 .padding(.top, 4)
-                            Text("\(indianCount(d.supportCount)) signs · \(d.locationLabel ?? d.state ?? "India") · \(relativeTime(d.createdAt) ?? "")")
+                            Text("\(indianCount(d.currentVersionSupportCount ?? 0)) for current wording · \(d.locationLabel ?? d.state ?? "India") · \(relativeTime(d.createdAt) ?? "")")
                                 .font(.caption)
                                 .foregroundStyle(c.muted)
                                 .padding(.top, 8)

@@ -28,7 +28,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import org.janark.app.core.LIKERT_CHOICES
 import org.janark.app.core.Outcome
 import org.janark.app.core.REPORT_REACTIONS
 import org.janark.app.core.formatVoteLabel
@@ -99,25 +98,33 @@ fun PetitionDetailScreen(id: String, onNavigate: (String) -> Unit) {
             d.authorAnonId?.let { Text(it, color = c.amber.toC(), modifier = Modifier.padding(top = 4.dp)) }
             Text("${indianCount(d.supportCount)} signatures · ${relativeTime(d.createdAt) ?: ""}", color = c.muted.toC())
             EngageBar("demand", d.id, "/petitions/${d.id}", d.title, compact = false)
+            if (d.historicalSupportCount > 0) {
+                Text("${d.currentVersionSupportCount} for this wording · ${d.historicalSupportCount} earlier, wording unknown")
+            }
+            val version = d.versionId
             if (data?.supportedByMe == true) {
-                Text("You signed this petition.", color = c.success.toC())
+                val receipt = data?.receipt
+                val label = if (receipt?.wording == "recorded") "Signed version ${d.revision}" else "Earlier signature · wording unknown"
+                Text("$label · ${receipt?.signedAt?.take(10).orEmpty()}", color = c.success.toC())
+            } else if (version == null || !d.acceptingSignatures) {
+                Text("Signing unavailable")
             } else {
-                SectionLabel("Sign this petition")
-                Text("Uses your verified phone. Name and PIN prove geographic relevance — they are not shown publicly.", color = c.muted.toC(), fontSize = 13.sp)
+                SectionLabel("Sign version ${d.revision}")
+                Text("Your signature applies to this wording. Your name, PIN and phone are not shown publicly.", color = c.muted.toC(), fontSize = 13.sp)
                 JanarkField(name, { name = it }, "Full name")
                 JanarkField(pin, { pin = it }, "PIN / postal code")
                 JanarkField(phone, { phone = it }, "Phone (must match OTP number)")
                 signMsg?.let { Text(it, color = c.danger.toC()) }
                 AmberButton("Sign petition", onClick = {
                     val work = suspend {
-                        when (val r = app.repository.signDemand(id, name, pin, phone)) {
+                        when (val r = app.repository.signDemand(id, version, name, pin, phone)) {
                             is Outcome.Ok -> {
-                                if (r.value.ok) data = data?.copy(demand = r.value.demand ?: d, supportedByMe = true)
+                                if (r.value.ok) data = data?.copy(demand = r.value.demand ?: d, supportedByMe = true, receipt = r.value.receipt)
                                 signMsg = r.value.error
                             }
                             is Outcome.Err -> {
                                 if (r.unauthorized) app.auth.require("sign this petition") {}
-                                else signMsg = r.message
+                                else { signMsg = r.message; load() }
                             }
                         }
                     }
@@ -125,7 +132,7 @@ fun PetitionDetailScreen(id: String, onNavigate: (String) -> Unit) {
                     else scope.launch { work() }
                 })
             }
-            if (data?.isMine == true) {
+            if (data?.isMine == true && d.acceptingSignatures && d.status == "open" && d.supportCount == 0) {
                 GhostButton("Delete my petition") {
                     scope.launch {
                         app.repository.deleteDemand(id)
@@ -257,20 +264,22 @@ fun IssueDetailScreen(slug: String, onNavigate: (String) -> Unit) {
 fun VoteDetailScreen(id: String, onNavigate: (String) -> Unit) {
     val app = LocalApp.current
     val session by app.session.uiSession.collectAsState(initial = org.janark.app.data.session.UiSession())
-    var proposal by remember { mutableStateOf<ProposalDto?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var likert by remember { mutableStateOf<String?>(null) }
-    var checks by remember { mutableStateOf(setOf<String>()) }
-    var pref by remember { mutableStateOf(listOf<String>()) }
-    var submitted by remember { mutableStateOf(false) }
+    var proposal by remember(id) { mutableStateOf<ProposalDto?>(null) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    var loading by remember(id) { mutableStateOf(true) }
+    var likert by remember(id) { mutableStateOf<String?>(null) }
+    var checks by remember(id) { mutableStateOf(setOf<String>()) }
+    var pref by remember(id) { mutableStateOf(listOf<String>()) }
+    var ballotRequestId by remember(id, checks, pref, likert) { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var submitted by remember(id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val c = JanarkTheme.colors
     fun hydrateBallot(choice: kotlinx.serialization.json.JsonElement?, voteType: String?) {
         if (choice == null) return
         when (choice) {
             is JsonPrimitive -> {
-                likert = choice.contentOrNull
+                if (voteType == "preference") pref = listOfNotNull(choice.contentOrNull)
+                else likert = choice.contentOrNull
                 submitted = true
             }
             is JsonArray -> {
@@ -310,9 +319,12 @@ fun VoteDetailScreen(id: String, onNavigate: (String) -> Unit) {
         error != null && p == null -> ErrorState(error!!) { load() }
         p == null -> ErrorState("Vote not found")
         else -> {
-            val canSubmit = when (p.voteType) {
-                "checklist" -> checks.isNotEmpty()
-                "preference" -> pref.isNotEmpty()
+            val ballot = p.ballot
+            val open = ballot?.open == true && p.voteType in setOf("checklist", "preference", "likert")
+            val options = ballot?.options.orEmpty().map { it.value }
+            val canSubmit = open && when (p.voteType) {
+                "checklist" -> checks.size in (ballot?.minimumSelections ?: 1)..(ballot?.maximumSelections ?: 0)
+                "preference" -> pref.size == 1
                 else -> likert != null
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -332,10 +344,19 @@ fun VoteDetailScreen(id: String, onNavigate: (String) -> Unit) {
                 SectionLabel("Arguments against")
                 p.argumentsAgainst.forEach { Text("· $it", color = c.danger.toC()) }
             }
-            SectionLabel(if (submitted) "Your ballot" else "Cast your vote")
-            when (p.voteType) {
+            error?.let { Text(it, color = c.danger.toC()) }
+            when {
+                open -> {
+                    SectionLabel(if (submitted) "Your ballot" else "Cast your vote")
+                    ballot?.closesAt?.let { Text("Voting closes $it") }
+                }
+                ballot?.state == "scheduled" -> Text("Voting opens " + (ballot.opensAt ?: "later"))
+                ballot?.state == "closed" -> Text("Voting has closed.")
+                else -> Text("Voting paused pending review.")
+            }
+            if (open) when (p.voteType) {
                 "checklist" -> {
-                    val opts = p.options.orEmpty()
+                    val opts = options
                     opts.forEach { o ->
                         ChoiceChip(o, checks.contains(o)) {
                             checks = if (checks.contains(o)) checks - o else checks + o
@@ -343,16 +364,16 @@ fun VoteDetailScreen(id: String, onNavigate: (String) -> Unit) {
                     }
                 }
                 "preference" -> {
-                    val opts = p.options.orEmpty()
-                    Text("Tap to add to your ranked list.", color = c.muted.toC(), fontSize = 13.sp)
+                    val opts = options
+                    Text("Choose one option.", color = c.muted.toC(), fontSize = 13.sp)
                     opts.forEach { o ->
-                        ChoiceChip(if (pref.contains(o)) "${pref.indexOf(o) + 1}. $o" else o, pref.contains(o)) {
-                            pref = if (pref.contains(o)) pref - o else pref + o
+                        ChoiceChip(o, pref == listOf(o)) {
+                            pref = listOf(o)
                         }
                     }
                 }
-                else -> LIKERT_CHOICES.forEach { (k, l) ->
-                    ChoiceChip(l, likert == k) { likert = k }
+                else -> options.forEach { k ->
+                    ChoiceChip(formatVoteLabel(k), likert == k) { likert = k }
                 }
             }
             p.results
@@ -366,19 +387,27 @@ fun VoteDetailScreen(id: String, onNavigate: (String) -> Unit) {
                     )
                 }
             Text("${indianCount(p.liveVotes ?: p.totalVotes)} participants", color = c.muted.toC())
-            AmberButton("Submit vote", enabled = canSubmit, onClick = {
+            if (p.excludedVotes > 0) Text("Excluded ballots: " + p.excludedVotes)
+            if (p.voteType == "checklist") Text("Percent of participants selecting each option. Totals may exceed 100%.")
+            if (open) AmberButton("Submit vote", enabled = canSubmit, onClick = {
                 val choice = when (p.voteType) {
                     "checklist" -> JsonArray(checks.map { JsonPrimitive(it) })
-                    "preference" -> JsonArray(pref.map { JsonPrimitive(it) })
+                    "preference" -> JsonPrimitive(pref.single())
                     else -> JsonPrimitive(likert!!)
                 }
+                val key = ballotRequestId
                 val work = suspend {
-                    when (val r = app.repository.castBallot(id, choice)) {
+                    when (val r = app.repository.castBallot(id, requireNotNull(ballot?.definitionId), key, choice)) {
                         is Outcome.Ok -> {
-                            proposal = p.copy(liveVotes = r.value.liveVotes, totalVotes = r.value.liveVotes, results = r.value.results)
+                            ballotRequestId = java.util.UUID.randomUUID().toString()
+                            error = null
+                            proposal = p.copy(excludedVotes = r.value.excludedVotes, liveVotes = r.value.liveVotes, totalVotes = r.value.liveVotes, results = r.value.results)
                             submitted = true
                         }
-                        is Outcome.Err -> if (r.unauthorized) app.auth.require("vote") {}
+                        is Outcome.Err -> {
+                            error = r.message
+                            if (r.unauthorized) app.auth.require("vote") {} else load()
+                        }
                     }
                 }
                 if (!session.authenticated) app.auth.require("vote") { scope.launch { work() } }

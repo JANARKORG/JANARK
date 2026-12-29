@@ -1,3 +1,4 @@
+import { hasLinkedAuthor } from "@/lib/identity";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -14,14 +15,14 @@ type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const report = await prisma.citizenReport.findUnique({ where: { id } });
-  return { title: report?.title ?? "Report" };
+  const report = await prisma.citizenReport.findUnique({ where: { id }, omit: { topicTagsJson: true } });
+  return { title: report && await hasLinkedAuthor(report) ? report.title : "Report" };
 }
 
 export default async function ReportDetailPage({ params }: Props) {
   const { id } = await params;
-  const report = await prisma.citizenReport.findUnique({ where: { id } });
-  if (!report) notFound();
+  const report = await prisma.citizenReport.findUnique({ where: { id }, omit: { topicTagsJson: true } });
+  if (!report || !await hasLinkedAuthor(report)) notFound();
 
   const locationLabel = [
     report.village,

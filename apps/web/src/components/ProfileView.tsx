@@ -1,5 +1,9 @@
 "use client";
 
+import { ProfileHighlight } from "./ProfileHighlight";
+import { Avatar, ProfileAvatar } from "./ProfileAvatar";
+
+import { useAuth } from "@/components/AuthModal";
 import { AuthorLink } from "@/components/AuthorLink";
 import { FollowButton } from "@/components/FollowButton";
 import { usePreferences } from "@/components/PreferencesProvider";
@@ -7,8 +11,11 @@ import { portalHref } from "@/lib/paths";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
+type LinkedPost = { id: string; title: string; href: string; createdAt: string };
+
 type ProfilePayload = {
-  profile: { anonId: string; label: string; memberSince: string };
+  discussionsUnavailable?: boolean;
+  profile: { highlight?: string; canEditAvatar?: boolean; anonId: string; avatarId?: string; label: string; memberSince: string };
   counts: {
     posts: number;
     reactions: number;
@@ -18,6 +25,10 @@ type ProfilePayload = {
   };
   follow?: { viewerFollows: boolean; isSelf: boolean };
   posts: {
+    shares: LinkedPost[];
+    standalone: LinkedPost[];
+    issues: LinkedPost[];
+    proposals: LinkedPost[];
     memes: Array<{
       id: string;
       title: string;
@@ -121,13 +132,20 @@ function fmt(d: string) {
 }
 
 export function ProfileView({ anonId }: { anonId: string }) {
+  const { session } = useAuth();
+  const [attempt, retry] = useState(0);
+  return <ProfileContent key={JSON.stringify([anonId, session?.anonId, attempt])}
+    anonId={anonId} retry={() => retry((n) => n + 1)} />;
+}
+
+function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }) {
   const { prefs } = usePreferences();
   const [data, setData] = useState<ProfilePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("posts");
   const [peopleList, setPeopleList] = useState<PeopleList>(null);
-  const [people, setPeople] = useState<Array<{ anonId: string; label: string }>>(
+  const [people, setPeople] = useState<Array<{ anonId: string; avatarId?: string; label: string }>>(
     [],
   );
   const [peopleLoading, setPeopleLoading] = useState(false);
@@ -136,22 +154,37 @@ export function ProfileView({ anonId }: { anonId: string }) {
   const [viewerFollows, setViewerFollows] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`/api/profiles/${anonId}`, {
+    const controller = new AbortController();
+    fetch(`/api/profiles/${encodeURIComponent(anonId)}`, {
+      signal: controller.signal,
       cache: "no-store",
       credentials: "same-origin",
     })
       .then(async (r) => {
+        if (controller.signal.aborted) return;
+        if (r.status === 404) {
+          setError("Profile not found.");
+          return;
+        }
+        if (!r.ok) throw new Error();
         const json = await r.json();
-        if (!r.ok) throw new Error(json.error ?? "Not found");
+        if (controller.signal.aborted) return;
+        if (json?.profile?.anonId !== anonId || !json.posts || !json.counts || !json.reactions) {
+          throw new Error();
+        }
         setData(json);
         setFollowers(Number(json.counts?.followers ?? 0));
         setFollowingCount(Number(json.counts?.following ?? 0));
         setViewerFollows(Boolean(json.follow?.viewerFollows));
         setError(null);
       })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Profile temporarily unavailable.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [anonId]);
 
   const openPeople = useCallback(
@@ -163,8 +196,8 @@ export function ProfileView({ anonId }: { anonId: string }) {
           `/api/follow?anonId=${encodeURIComponent(anonId)}&list=${list}`,
           { cache: "no-store", credentials: "same-origin" },
         );
-        const json = await res.json();
-        if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (res.ok && json) {
           setPeople(json.people ?? []);
           setFollowers(Number(json.followers ?? followers));
           setFollowingCount(Number(json.followingCount ?? followingCount));
@@ -182,8 +215,11 @@ export function ProfileView({ anonId }: { anonId: string }) {
   if (error || !data) {
     return (
       <div className="space-y-3">
-        <p className="text-muted">Profile not found{error ? `: ${error}` : ""}.</p>
-        <Link href="/" className="text-sm text-link hover:underline">
+        <p className="text-muted" role="alert">{error ?? "Profile temporarily unavailable."}</p>
+        {error !== "Profile not found." && (
+          <button type="button" onClick={retry} className="mr-4 text-sm text-link hover:underline">Try again</button>
+        )}
+        <Link href={portalHref("/")} className="text-sm text-link hover:underline">
           Back home
         </Link>
       </div>
@@ -199,14 +235,11 @@ export function ProfileView({ anonId }: { anonId: string }) {
         <p className="text-xs uppercase tracking-[0.2em] text-muted">
           Anonymous profile
         </p>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display break-words text-3xl text-navy sm:text-4xl">
-              {profile.label}
-            </h1>
-            <p className="mt-2 break-all font-mono text-sm text-link">
-              {profile.anonId}
-            </p>
+        <ProfileAvatar profile={profile} editable={isSelf && !!profile.canEditAvatar}>
+          <div className="min-w-0 flex-[1_0_min(100%,180px)]">
+            <h1 className="break-all font-mono text-sm font-bold text-link">{profile.anonId}</h1>
+            <ProfileHighlight anonId={profile.anonId} initial={profile.highlight}
+              editable={isSelf && !!profile.canEditAvatar} />
             {prefs.showOnlineHint && isSelf ? (
               <p className="mt-1 text-xs text-muted" title="From Settings → Privacy">
                 Online status hint on (visible only to you for now)
@@ -224,11 +257,9 @@ export function ProfileView({ anonId }: { anonId: string }) {
               setFollowingCount(s.followingCount);
             }}
           />
-        </div>
+        </ProfileAvatar>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted">
-          This ID is public and anonymous. No phone number, name, or personal
-          details are shown — only posts and reactions tied to this anonymity
-          ID. Follow to keep up with their civic posts.
+          This public ID keeps your phone number private. Any highlight you choose is public.
         </p>
         <div className="mt-6 flex flex-wrap gap-6 text-sm">
           <div>
@@ -298,7 +329,8 @@ export function ProfileView({ anonId }: { anonId: string }) {
                       className="flex items-center justify-between gap-3 py-3 hover:bg-sand/40"
                       onClick={() => setPeopleList(null)}
                     >
-                      <span>
+                      <Avatar person={p} />
+                      <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium text-navy">
                           {p.label}
                         </span>
@@ -344,7 +376,7 @@ export function ProfileView({ anonId }: { anonId: string }) {
             {posts.memes.map((m) => (
               <Link
                 key={m.id}
-                href={m.href}
+                href={portalHref(m.href)}
                 className="flex gap-4 border-b border-line py-4 hover:bg-sand/30"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -366,6 +398,19 @@ export function ProfileView({ anonId }: { anonId: string }) {
                   )}
                 </div>
               </Link>
+            ))}
+          </Section>
+
+          {(["standalone", "issues", "proposals"] as const).map(kind => posts[kind]?.length > 0 && (
+            <Section key={kind} title={kind === "standalone" ? "Feed posts" : kind === "issues" ? "Issues" : "Proposals"} empty="">
+              {posts[kind].map(post => (
+                <Row key={post.id} href={post.href} title={post.title} meta={fmt(post.createdAt)} />
+              ))}
+            </Section>
+          ))}
+          <Section title="Community shares" empty="No community shares yet.">
+            {(posts.shares ?? []).map((s) => (
+              <Row key={s.id} href={s.href} title={s.title} meta={fmt(s.createdAt)} />
             ))}
           </Section>
 
@@ -402,7 +447,13 @@ export function ProfileView({ anonId }: { anonId: string }) {
             ))}
           </Section>
 
-          <Section title="Discussions" empty="No discussions yet.">
+          {data.discussionsUnavailable && (
+            <p className="text-sm text-muted" role="status">
+              Some discussions and feed posts may be missing from this profile and its totals.{" "}
+              <button type="button" onClick={retry} className="text-link underline">Retry</button>
+            </p>
+          )}
+          <Section title="Discussions" empty={data.discussionsUnavailable ? "No saved discussions available." : "No discussions yet."}>
             {posts.discussions.map((d) => (
               <Row
                 key={d.id}
@@ -450,6 +501,7 @@ export function ProfileView({ anonId }: { anonId: string }) {
             ))}
           </Section>
 
+          {isSelf && <>
           <Section title="Petitions signed" empty="No petition signatures yet.">
             {reactions.demandSupports.map((s) => (
               <Row
@@ -482,6 +534,7 @@ export function ProfileView({ anonId }: { anonId: string }) {
               />
             ))}
           </Section>
+          </>}
         </div>
       )}
 

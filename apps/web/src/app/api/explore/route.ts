@@ -302,8 +302,8 @@ export async function GET(req: Request) {
       href: `/petitions/${d.id}`,
       locationLabel: reportLocationLabel(d),
       locationLevel: d.locationLevel,
-      upvotes: d.supportCount,
-      meta: `demand · ${d.supportCount} supporters · ${d.status}`,
+      upvotes: d.supportCount - d.historicalSupportCount,
+      meta: `demand · ${d.supportCount - d.historicalSupportCount} for current wording · ${d.status}`,
       createdAt: d.createdAt,
     })),
     ...proposals.map((p) => ({

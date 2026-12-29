@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAuth } from "@/components/AuthModal";
+import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
   CivicCreateShell,
   CreateMore,
@@ -73,6 +73,12 @@ function choicesFor(format: VoteFormatId, optionsText: string) {
 }
 
 export function CreateVoteComposer() {
+  const { session, sessionReady } = useHydratedSession();
+  if (!sessionReady) return <DraftSessionCheck />;
+  return <DraftComposer key={session?.anonId ?? "guest"} />;
+}
+
+function DraftComposer() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
   const { draft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =

@@ -1,3 +1,4 @@
+import { linkedAuthors } from "@/lib/identity";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -32,12 +33,14 @@ export async function GET(
       }),
       connectMongo().then(() =>
         Discussion.find({ issueSlug: slug }).sort({ upvotes: -1 }).lean(),
-      ),
+      ).catch(() => []),
     ]);
 
+  const linked = await linkedAuthors([...sqliteComments, ...mongoDiscussions]);
   const discussionMap = new Map<string, {
     id: string;
     author: string;
+    authorAnonId: string | null;
     body: string;
     upvotes: number;
     kind: string;
@@ -46,9 +49,11 @@ export async function GET(
   }>();
 
   for (const c of sqliteComments) {
+    if (!linked(c)) continue;
     discussionMap.set(c.id, {
       id: c.id,
       author: c.author,
+      authorAnonId: c.authorAnonId ?? null,
       body: c.body,
       upvotes: c.upvotes,
       kind: c.kind,
@@ -57,9 +62,11 @@ export async function GET(
     });
   }
   for (const c of mongoDiscussions) {
+    if (!linked(c)) continue;
     discussionMap.set(String(c._id), {
       id: String(c._id),
       author: c.author,
+      authorAnonId: c.authorAnonId ?? null,
       body: c.body,
       upvotes: c.upvotes ?? 0,
       kind: c.kind ?? "opinion",

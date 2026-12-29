@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "initial": "open",
+  "unsignedChanges": ["open"],
+  "signature": { "from": ["open", "gathering"], "to": "gathering" },
+  "ownerClose": { "from": ["open", "gathering"], "to": "closed" }
+}

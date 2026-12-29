@@ -1,9 +1,10 @@
+import { hasLinkedAuthor } from "@/lib/identity";
+import { requireCapability } from "@/lib/capabilities";
+import { enqueue } from "@/lib/outbox";
+import { scheduleProjections } from "@/lib/schedule-projections";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { connectMongo } from "@/lib/mongo";
-import { FeedPost } from "@/lib/mongo-models";
 import { publicReport } from "@/lib/phone";
-import { bumpMongoStats, recordActivity } from "@/lib/services";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail } from "@/lib/http";
 
@@ -39,25 +40,26 @@ export async function GET(
 ) {
   const { id } = await params;
   const report = await prisma.citizenReport.findUnique({
+    omit: { topicTagsJson: true },
     where: { id },
     include: {
       reactions: true,
       _count: { select: { reportVotes: true, reactions: true } },
     },
   });
-  if (!report) {
+  if (!report || !await hasLinkedAuthor(report)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  const { reactions, ...rest } = report;
   const reactionCounts: Record<string, number> = {};
-  for (const react of report.reactions) {
+  for (const react of reactions) {
     reactionCounts[react.reaction] = (reactionCounts[react.reaction] ?? 0) + 1;
   }
-  const { reactions: _r, authorHash: _h, ...rest } = report;
 
   return NextResponse.json({
     report: {
-      ...rest,
+      ...publicReport(rest),
       locationLabel: locationLabel(report),
       reactionCounts,
       voteCount: report._count.reportVotes,
@@ -71,6 +73,8 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const paused = requireCapability("reactions");
+  if (paused) return paused;
   const { id } = await params;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
@@ -104,63 +108,36 @@ export async function POST(
     if (!REACTIONS.has(reaction)) {
       return NextResponse.json({ error: "Invalid reaction" }, { status: 400 });
     }
-    try {
-      await prisma.reportReaction.create({
-        data: { reportId: id, voterKey, reaction },
-      });
-    } catch {
-      await prisma.reportReaction.deleteMany({
-        where: { reportId: id, voterKey, reaction },
-      });
-      return NextResponse.json({ ok: true, toggledOff: true });
-    }
-    await recordActivity({
-      kind: "discussion",
-      summary: `Reaction on: ${report.title}`,
-      href: `/reports/${id}`,
+    const toggledOff = await prisma.$transaction(async (tx) => {
+      const removed = await tx.reportReaction.deleteMany({ where: { reportId: id, voterKey, reaction } });
+      if (removed.count) return true;
+      await tx.reportReaction.create({ data: { reportId: id, voterKey, reaction } });
+      await enqueue(tx, "report", id, "reaction");
+      return false;
     });
-    return NextResponse.json({ ok: true, reaction });
+    scheduleProjections();
+    return NextResponse.json({ ok: true, reaction, toggledOff });
   }
 
-  // vote
   if (!["upvote", "endorse", "dispute"].includes(choice)) {
     return NextResponse.json({ error: "Invalid choice" }, { status: 400 });
   }
 
-  const existing = await prisma.reportVote.findUnique({
-    where: { reportId_voterKey: { reportId: id, voterKey } },
-  });
-
-  await prisma.reportVote.upsert({
-    where: { reportId_voterKey: { reportId: id, voterKey } },
-    update: { choice },
-    create: { reportId: id, voterKey, choice },
-  });
-
-  if (!existing && choice === "upvote") {
-    await prisma.citizenReport.update({
-      where: { id },
-      data: { upvotes: { increment: 1 } },
+  const updated = await prisma.$transaction(async (tx) => {
+    const where = { reportId_voterKey: { reportId: id, voterKey } };
+    const existing = await tx.reportVote.findUnique({ where });
+    if (existing?.choice === choice) return report;
+    await tx.reportVote.upsert({
+      where, update: { choice }, create: { reportId: id, voterKey, choice },
     });
-    await connectMongo();
-    await FeedPost.updateOne({ refId: id }, { $inc: { votes: 1 } });
-    await bumpMongoStats({ votes: 1, citizens: 1 });
-  } else if (existing?.choice === "upvote" && choice !== "upvote") {
-    await prisma.citizenReport.update({
-      where: { id },
-      data: { upvotes: { decrement: 1 } },
+    const delta = Number(choice === "upvote") - Number(existing?.choice === "upvote");
+    const row = await tx.citizenReport.update({
+      where: { id }, data: { upvotes: { increment: delta } },
     });
-  } else if (!existing) {
-    await bumpMongoStats({ citizens: 1 });
-  }
-
-  await recordActivity({
-    kind: "vote",
-    summary: `Anonymous ${choice} on: ${report.title}`,
-    href: `/reports/${id}`,
+    await enqueue(tx, "report", id, "endorsement");
+    return row;
   });
-
-  const updated = await prisma.citizenReport.findUnique({ where: { id } });
+  scheduleProjections();
   return NextResponse.json({
     ok: true,
     report: updated ? publicReport(updated) : null,
@@ -171,6 +148,8 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const paused = requireCapability("reportChanges");
+  if (paused) return paused;
   const { id } = await params;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
@@ -189,7 +168,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const { assertContentOwner, updateFeedMirrors } = await import(
+  const { assertContentOwner } = await import(
     "@/lib/own-content"
   );
   const ok = await assertContentOwner({
@@ -210,19 +189,12 @@ export async function PATCH(
     );
   }
 
-  const updated = await prisma.citizenReport.update({
-    where: { id },
-    data: { title, body: text },
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.citizenReport.update({ where: { id }, data: { title, body: text } });
+    await enqueue(tx, "report", id, "refresh");
+    return row;
   });
-
-  await updateFeedMirrors(
-    { refId: id },
-    {
-      title,
-      excerpt: text.slice(0, 220),
-      body: text,
-    },
-  );
+  scheduleProjections();
 
   return NextResponse.json({ report: publicReport(updated), isMine: true });
 }
@@ -231,6 +203,8 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const paused = requireCapability("reportChanges");
+  if (paused) return paused;
   const { id } = await params;
   let body: Record<string, unknown> = {};
   try {
@@ -257,7 +231,6 @@ export async function DELETE(
   const {
     assertContentOwner,
     deleteEngageForTarget,
-    deleteFeedMirrors,
   } = await import("@/lib/own-content");
   const ok = await assertContentOwner({
     phoneHash: voterKey,
@@ -268,9 +241,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  await deleteEngageForTarget("report", id);
-  await deleteFeedMirrors({ refId: id });
-  await prisma.citizenReport.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await deleteEngageForTarget("report", id, tx);
+    await tx.citizenReport.delete({ where: { id } });
+    await enqueue(tx, "report", id, "remove");
+  });
+  scheduleProjections();
 
   return NextResponse.json({ ok: true });
 }

@@ -1,3 +1,4 @@
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { fill, rules, templates } from "@/lib/config";
@@ -15,6 +16,8 @@ function isValidEmail(s: string): boolean {
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("forms");
+  if (paused) return paused;
   if (!rules.features().landingFeedback) {
     return NextResponse.json({ error: "Not available" }, { status: 404 });
   }

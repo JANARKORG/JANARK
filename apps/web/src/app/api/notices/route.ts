@@ -1,3 +1,5 @@
+import { linkedAuthors } from "@/lib/identity";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -28,11 +30,15 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
     take: 50,
   });
-  return NextResponse.json({ notices });
+  return NextResponse.json({ notices: notices.filter(await linkedAuthors(notices)) });
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
   const gate = await guardAnonymousWrite({
     action: "notice-create",
     body,

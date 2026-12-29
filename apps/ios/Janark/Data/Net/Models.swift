@@ -194,7 +194,18 @@ struct CreateFeedResponse: Codable, Sendable {
 
 // MARK: - Demands / petitions
 
+struct SignatureReceipt: Codable, Sendable {
+    var versionId: String?
+    var signedAt: String
+    var wording: String
+}
+
 struct DemandDto: Codable, Sendable, Identifiable {
+    var versionId: String?
+    var revision: Int?
+    var acceptingSignatures: Bool?
+    var historicalSupportCount: Int?
+    var currentVersionSupportCount: Int?
     var id: String
     var publicId: String?
     @DefaultEmpty var title: String
@@ -230,6 +241,7 @@ struct DemandsResponse: Codable, Sendable {
 }
 
 struct DemandDetailResponse: Codable, Sendable {
+    var receipt: SignatureReceipt?
     var demand: DemandDto?
     @DefaultFalse var supportedByMe: Bool
     @DefaultFalse var isMine: Bool
@@ -237,6 +249,7 @@ struct DemandDetailResponse: Codable, Sendable {
 }
 
 struct DemandSignResponse: Codable, Sendable {
+    var receipt: SignatureReceipt?
     @DefaultFalse var ok: Bool
     @DefaultFalse var alreadySupported: Bool
     var demand: DemandDto?
@@ -352,7 +365,30 @@ struct CreateIssueResponse: Codable, Sendable {
 
 // MARK: - Proposals / votes
 
+struct BallotOptionDto: Codable, Sendable, Identifiable {
+    let id: String
+    let value: String
+}
+
+struct BallotDto: Codable, Sendable {
+    let state: String
+    let definitionId: String?
+    let opensAt: String?
+    let closesAt: String?
+    let minimumSelections: Int?
+    let maximumSelections: Int?
+    let options: [BallotOptionDto]?
+
+    var open: Bool {
+        guard state == "open", let definitionId, !definitionId.isEmpty,
+              let minimumSelections, let maximumSelections, let options else { return false }
+        return minimumSelections > 0 && minimumSelections <= maximumSelections && maximumSelections <= options.count
+    }
+}
+
 struct ProposalDto: Codable, Sendable, Identifiable {
+    var ballot: BallotDto?
+    var excludedVotes: Int?
     var id: String
     @DefaultEmpty var title: String
     @DefaultEmpty var description: String

@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useSyncExternalStore,
   useEffect,
   useState,
   type ReactNode,
@@ -15,10 +16,12 @@ import {
   savePhoneSession,
   type PhoneSession,
 } from "@/lib/client-id";
+import { clearTabDrafts, sessionEnded, sessionVerified } from "@/lib/draft-storage";
 import { PhoneAuth } from "@/components/PhoneAuth";
 
 type AuthCtx = {
   session: PhoneSession | null;
+  sessionReady: boolean;
   /** Open login modal only when an action needs auth */
   openLogin: (opts?: {
     reason?: string;
@@ -45,36 +48,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ((s: PhoneSession) => void) | null
   >(null);
 
+  // Only a cookie-backed response can authorize restoring a private draft.
   const refreshSession = useCallback(() => {
-    setSession(getPhoneSession());
+    if (!getPhoneSession()) setSession(null);
   }, []);
 
   useEffect(() => {
-    const local = getPhoneSession();
-    setSession(local);
-    setSessionReady(true);
-    // Reconcile UI session with httpOnly cookie
-    fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" })
-      .then(async (r) => {
-        if (!r.ok) {
-          if (local) {
-            // Cookie gone — clear stale UI session only (avoid logout POST loop)
-            try {
-              localStorage.removeItem("janark_phone_session");
-            } catch {
-              /* ignore */
-            }
-            setSession(null);
-          }
-          return;
-        }
-        const data = await r.json();
-        if (data.session) {
+    let generation = 0;
+    function reset() {
+      generation++;
+      clearTabDrafts();
+      setSession(null);
+      setSessionReady(true);
+      setOnSuccess(null);
+      setOpen(false);
+    }
+    async function reconcile() {
+      const current = ++generation;
+      setSessionReady(false);
+      try {
+        const response = await fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" });
+        const data = response.ok ? await response.json() : null;
+        if (current !== generation) return;
+        if (data?.session?.anonId) {
           savePhoneSession(data.session);
           setSession(data.session);
-        }
-      })
-      .catch(() => {});
+        } else if (response.status === 401 || response.status === 404) {
+          if (getPhoneSession()) {
+            clearTabDrafts();
+            try { localStorage.removeItem("janark_phone_session"); } catch { /* unavailable */ }
+          }
+          setSession(null);
+        } else return;
+        setSessionReady(true);
+      } catch { /* Do not restore a private draft from an unverified local hint. */ }
+    }
+    function verified(event: Event) {
+      generation++;
+      setSession((event as CustomEvent<PhoneSession>).detail);
+      setSessionReady(true);
+    }
+    function changed(event: StorageEvent) {
+      if (event.key !== "janark_phone_session" && event.key !== null) return;
+      reset();
+      if (event.newValue) void reconcile();
+    }
+    function restored(event: PageTransitionEvent) {
+      if (event.persisted) void reconcile();
+    }
+    window.addEventListener("janark:refresh-session", reconcile);
+    window.addEventListener(sessionEnded, reset);
+    window.addEventListener(sessionVerified, verified);
+    window.addEventListener("storage", changed);
+    window.addEventListener("pageshow", restored);
+    void reconcile();
+    return () => {
+      generation++;
+      window.removeEventListener("janark:refresh-session", reconcile);
+      window.removeEventListener(sessionEnded, reset);
+      window.removeEventListener(sessionVerified, verified);
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("pageshow", restored);
+    };
   }, []);
 
   const closeLogin = useCallback(() => {
@@ -113,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider
       value={{
+        sessionReady,
         session: sessionReady ? session : null,
         openLogin,
         closeLogin,
@@ -193,6 +229,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         </div>
       )}
     </Ctx.Provider>
+  );
+}
+
+const subscribeToMount = () => () => {};
+// A streamed component can hydrate after its parent has resolved the session.
+// Match its server status screen until this particular boundary has hydrated.
+export function useHydratedSession() {
+  const auth = useAuth();
+  const mounted = useSyncExternalStore(subscribeToMount, () => true, () => false);
+  return { session: auth.session, sessionReady: mounted && auth.sessionReady };
+}
+
+export function DraftSessionCheck() {
+  return (
+    <p className="p-6 text-sm" role="status">
+      Checking session before loading your draft…{" "}
+      <button type="button" className="underline"
+        onClick={() => window.dispatchEvent(new Event("janark:refresh-session"))}>
+        Retry
+      </button>
+    </p>
   );
 }
 

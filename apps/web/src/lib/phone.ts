@@ -51,8 +51,10 @@ export function safeEqualHash(a: string, b: string): boolean {
   }
 }
 
-/** Public-safe report DTO — strips authorHash */
-export function publicReport<T extends { authorHash?: string | null }>(row: T) {
-  const { authorHash: _drop, ...rest } = row;
+/** Report metadata used by workers must stay out of public responses. */
+export function publicReport<T extends { authorHash?: string | null; topicTagsJson?: string }>(row: T) {
+  const rest = { ...row };
+  delete rest.authorHash;
+  delete rest.topicTagsJson;
   return rest;
 }

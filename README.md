@@ -40,8 +40,9 @@ cp .env.example .env
 # DATABASE_URL, MONGODB_URI, PHONE_HASH_SALT (≥24); EXPOSE_DEV_OTP=1 for local OTP
 
 npm install
-npm run db:push
-npm run db:clear && npm run db:demo   # optional
+# Fresh local setup only. Stop if the file exists and use the upgrade runbook.
+node -e "require('node:fs').writeFileSync('prisma/dev.db', '', {flag:'wx'})" &&
+  DATABASE_URL=file:./prisma/dev.db ./node_modules/.bin/prisma migrate deploy
 npm run dev:web                       # http://localhost:3000
 ```
 
@@ -53,6 +54,8 @@ npm run dev:web                       # http://localhost:3000
 | `npm run validate` | Full validator suite (server required for HTTP checks) |
 
 Details: [docs/handbook.md](docs/handbook.md#8-local-development).
+
+For existing databases, follow the [SQLite upgrade and recovery runbook](docs/sqlite-upgrade.md) before deploying. Compose runs in production mode. Supply Twilio or MSG91 credentials and provision a compatible SQLite volume before startup. The container checks for schema drift and refuses an empty or incompatible database. For local OTP echo use `npm run dev:web` with `EXPOSE_DEV_OTP=1`.
 
 ```bash
 docker compose up -d --build   # local verification only

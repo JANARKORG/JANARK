@@ -1,3 +1,4 @@
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { getMaintainersForm, rules } from "@/lib/config";
@@ -24,6 +25,8 @@ function isValidEmail(s: string): boolean {
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("forms");
+  if (paused) return paused;
   if (!rules.features().maintainerApplications) {
     return NextResponse.json({ error: "Not available" }, { status: 404 });
   }

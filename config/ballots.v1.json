@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "eligibility": "verified_phone",
+  "minimumOptions": 2,
+  "minimumSelections": 1,
+  "likert": [
+    { "value": "strongly_support", "label": "Strongly Support" },
+    { "value": "support", "label": "Support" },
+    { "value": "neutral", "label": "Neutral" },
+    { "value": "oppose", "label": "Oppose" },
+    { "value": "strongly_oppose", "label": "Strongly Oppose" }
+  ]
+}

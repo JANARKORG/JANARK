@@ -1,8 +1,10 @@
 "use client";
 
+import { usePublicList } from "@/components/usePublicList";
+import { useBrowseFilter, replaceBrowseFilter } from "@/components/useBrowseFilter";
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { SignPetitionButton } from "@/components/SignPetitionButton";
 import {
   FeedAdBreak,
@@ -18,10 +20,14 @@ type Petition = {
   target: string;
   targetDetail?: string | null;
   status: string;
+  acceptingSignatures: boolean;
+  signingPaused: boolean;
+  versionId: string | null;
   locationLevel: string;
   locationLabel: string;
   authorLabel: string;
   supportCount: number;
+  historicalSupportCount: number;
   createdAt: string;
   mediaUrl?: string | null;
   mediaType?: string | null;
@@ -29,37 +35,19 @@ type Petition = {
 
 function PetitionsInner() {
   const search = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const liveOnly = search.get("live") !== "0";
 
-  const [petitions, setPetitions] = useState<Petition[]>([]);
-  const [q, setQ] = useState("");
-  const [level, setLevel] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
-    if (level) params.set("level", level);
-    if (liveOnly) params.set("live", "1");
-    const res = await fetch(`/api/demands?${params}`, { cache: "no-store" });
-    const data = await res.json();
-    setPetitions(data.demands ?? []);
-    setLoading(false);
-  }, [q, level, liveOnly]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const [q, setQ] = useBrowseFilter("q");
+  const [level, setLevel] = useBrowseFilter("level", ["town", "city", "district", "state", "national"]);
+  const params = new URLSearchParams();
+  if (q.trim()) params.set("q", q.trim());
+  if (level) params.set("level", level);
+  if (liveOnly) params.set("live", "1");
+  const { items: petitions, update: setPetitions, load, loading, failure } =
+    usePublicList<Petition>("/api/demands?" + params, "demands");
 
   function setLiveFilter(live: boolean) {
-    const params = new URLSearchParams(search.toString());
-    if (live) params.delete("live");
-    else params.set("live", "0");
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    replaceBrowseFilter("live", live ? "" : "0");
   }
 
   const adBreaks = useFeedAdBreakIndexes(
@@ -113,18 +101,21 @@ function PetitionsInner() {
       </div>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        <select
-          value={level}
-          onChange={(e) => setLevel(e.target.value)}
-          className="border border-line bg-white px-3 py-2 text-sm"
-        >
-          <option value="">All levels</option>
-          <option value="town">Town</option>
-          <option value="city">City</option>
-          <option value="district">District</option>
-          <option value="state">State</option>
-          <option value="national">Nation</option>
-        </select>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Petition location level
+          <select aria-label="Petition location level"
+            value={level}
+            onChange={(e) => setLevel(e.target.value)}
+            className="border border-line bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All levels</option>
+            <option value="town">Town</option>
+            <option value="city">City</option>
+            <option value="district">District</option>
+            <option value="state">State</option>
+            <option value="national">Nation</option>
+          </select>
+        </label>
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -141,21 +132,29 @@ function PetitionsInner() {
       </div>
 
       <div className="mt-10 divide-y divide-line border-y border-line">
+        {failure}
         {loading && <p className="py-8 text-sm text-muted">Loading…</p>}
-        {!loading && petitions.length === 0 && (
-          <p className="py-8 text-sm text-muted">
-            No petitions yet.{" "}
-            <Link
-              href={portalHref("/petitions/new")}
-              className="text-link hover:underline"
-            >
-              Start the first one
-            </Link>
-            .
-          </p>
+        {!failure && !loading && petitions.length === 0 && (
+          (q.trim() || level) ? (
+            <p className="py-8 text-sm text-muted">
+              No matches for these filters.{" "}
+              <button type="button" className="underline" onClick={() => { setQ(""); setLevel(""); }}>Clear search</button>
+            </p>
+          ) : (
+            <p className="py-8 text-sm text-muted">
+              No petitions yet.{" "}
+              <Link
+                href={portalHref("/petitions/new")}
+                className="text-link hover:underline"
+              >
+                Start the first one
+              </Link>
+              .
+            </p>
+          )
         )}
         {petitions.map((p, index) => {
-          const isLive = p.status === "open" || p.status === "gathering";
+          const isLive = p.acceptingSignatures;
           return (
             <div key={p.id}>
               <FeedAdBreak index={index} breakIndexes={adBreaks} />
@@ -218,8 +217,8 @@ function PetitionsInner() {
                 </div>
               ) : (
                 <p className="mt-3 text-xs text-muted">
-                  {p.supportCount.toLocaleString("en-IN")} signatures · closed
-                  for new signatures
+                  {p.supportCount.toLocaleString("en-IN")} signatures · {p.versionId && !p.signingPaused ? "closed to new signatures" : "signing paused pending review"}
+                  {p.historicalSupportCount > 0 && ` · ${p.historicalSupportCount} with unknown wording`}
                 </p>
               )}
             </article>

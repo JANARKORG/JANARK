@@ -9,6 +9,7 @@ datasource db {
 }
 
 model Issue {
+  attribution IssueAuthor?
   id               String    @id @default(cuid())
   /// Public human id e.g. jnk-250721-kqm-0001 (not the row id)
   publicId         String?   @unique
@@ -34,7 +35,19 @@ model Issue {
   updatedAt        DateTime  @updatedAt
 }
 
+model BallotDefinition {
+  proposalId    String   @id
+  proposal      Proposal @relation(fields: [proposalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  policyVersion Int
+  eligibility   String
+  opensAt       String
+  closesAt      String?
+  policyJson    String
+}
+
 model Proposal {
+  attribution ProposalAuthor?
+  ballotDefinition BallotDefinition?
   id                String   @id // slug-like id e.g. asset-disclosure
   publicId          String?  @unique
   title             String
@@ -138,6 +151,7 @@ model SocialShareEvent {
 
 /// Location-scoped citizen reports: issues, crimes, problems (village → country)
 model CitizenReport {
+  topicTagsJson String @default("[]")
   id            String   @id @default(cuid())
   publicId      String?  @unique
   type          String   // issue | crime | problem | other
@@ -235,6 +249,8 @@ model ReportVote {
 
 /// Phone-verified anonymous identity (hash only; plaintext never stored long-term)
 model PhoneIdentity {
+  authoredProposals ProposalAuthor[]
+  authoredIssues IssueAuthor[]
   id           String   @id @default(cuid())
   phoneHash    String   @unique
   /// Public anonymity ID (e.g. jn-a7k2m9xq) — visit /u/{anonId}
@@ -334,6 +350,9 @@ model PublicDemand {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   supports      DemandSupport[]
+  versions      PetitionVersion[]
+  revision      Int @default(1)
+  historicalSupportCount Int @default(0)
 
   @@index([locationLevel])
   @@index([state, district])
@@ -343,10 +362,25 @@ model PublicDemand {
   @@index([authorAnonId])
 }
 
+/// Revision zero records unknown historical consent without asserting wording.
+model PetitionVersion {
+  demandId String
+  demand PublicDemand @relation(fields: [demandId], references: [id], onDelete: Cascade)
+  revision Int
+  snapshot String?
+  previousReportedCount Int?
+  recordedAt DateTime @default(now())
+  supports DemandSupport[]
+
+  @@id([demandId, revision])
+}
+
 model DemandSupport {
+  revision Int
+  version PetitionVersion @relation(fields: [demandId, revision], references: [demandId, revision], onDelete: Restrict, onUpdate: Restrict)
   id          String   @id @default(cuid())
   demandId    String
-  demand      PublicDemand @relation(fields: [demandId], references: [id], onDelete: Cascade)
+  demand      PublicDemand @relation(fields: [demandId], references: [id], onDelete: Restrict)
   /// Session / phone identity hash (unique per demand)
   voterKey    String
   /// Petition signer — first and last name (geographic relevance)
@@ -446,7 +480,18 @@ model EngagementVote {
 }
 
 /// Unified comments + nested replies (parentId) on any post kind
+model CommentHold {
+  flagId    String
+  commentId String
+  comment   EngagementComment @relation(fields: [commentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  flag      ContentFlag @relation(fields: [flagId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([flagId, commentId])
+  @@index([commentId])
+}
+
 model EngagementComment {
+  holds CommentHold[]
   id           String   @id @default(cuid())
   /// meme | report | demand | notice | feed | issue | proposal
   targetType   String
@@ -473,7 +518,30 @@ model EngagementComment {
 }
 
 /// Anonymous content reports (flag posts / comments / replies)
+model ReviewEvent {
+  flagId     String
+  revision   Int
+  reviewerId String
+  action     String
+  reason     String?
+  createdAt  DateTime @default(now())
+  flag       ContentFlag @relation(fields: [flagId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([flagId, revision])
+}
+
+model ReviewAccess {
+  id         String   @id @default(cuid())
+  reviewerId String
+  flagId     String
+  createdAt  DateTime @default(now())
+
+  @@index([flagId, createdAt])
+}
+
 model ContentFlag {
+  holds CommentHold[]
+  reviews ReviewEvent[]
   id         String   @id @default(cuid())
   /// Same target kinds as engagement: meme | report | demand | notice | feed | issue | proposal | comment
   targetType String
@@ -627,4 +695,50 @@ model LandingFeedback {
 
   @@index([status, createdAt])
   @@index([createdAt])
+}
+
+/// One immutable receipt per actor, operation and client-generated request ID.
+/// Never persist request bodies, phone numbers or ballot choices here.
+model WriteReceipt {
+  actor       String
+  operation   String
+  requestId   String
+  fingerprint String
+  entityId    String
+  createdAt   DateTime @default(now())
+
+  @@id([actor, operation, requestId])
+}
+
+/// Sequence ID orders effects. Missing source rows mean delete the projection.
+model ProjectionJob {
+  id          Int       @id @default(autoincrement())
+  kind        String
+  entityId    String
+  effect      String
+  createdAt   DateTime  @default(now())
+  availableAt DateTime  @default(now())
+  attempts    Int       @default(0)
+  deliveredAt DateTime?
+
+  @@index([deliveredAt, id])
+  @@index([kind, entityId, id])
+}
+
+model IssueAuthor {
+  issueId String @id
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  anonId String
+  profile PhoneIdentity @relation(fields: [anonId], references: [anonId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([anonId])
+}
+
+model ProposalAuthor {
+  proposalId String @id
+  proposal Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  anonId String
+  profile PhoneIdentity @relation(fields: [anonId], references: [anonId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([anonId])
 }

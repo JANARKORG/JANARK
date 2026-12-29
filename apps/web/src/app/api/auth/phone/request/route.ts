@@ -1,3 +1,5 @@
+import { issueOtp, otpLifetimeSeconds } from "@/lib/otp";
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import {
@@ -9,7 +11,6 @@ import {
 import { guardFail } from "@/lib/http";
 import {
   generateOtp,
-  hashOtp,
   hashPhone,
   normalizePhone,
   phoneHint,
@@ -26,6 +27,8 @@ export const fetchCache = "force-no-store";
  * Only a hash of the number is retained. Rate-limited against bots.
  */
 export async function POST(req: Request) {
+  const paused = requireCapability("auth");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
     action: "otp-request",
@@ -63,8 +66,7 @@ export async function POST(req: Request) {
 
   if (
     process.env.NODE_ENV === "production" &&
-    !smsConfigured() &&
-    process.env.ALLOW_OTP_WITHOUT_SMS !== "1"
+    !smsConfigured()
   ) {
     return NextResponse.json(
       { error: "OTP delivery is temporarily unavailable" },
@@ -73,24 +75,9 @@ export async function POST(req: Request) {
   }
 
   const code = generateOtp();
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-  // Invalidate any unused OTPs for this phone
-  await prisma.phoneOtp.updateMany({
-    where: { phoneHash, consumed: false },
-    data: { consumed: true },
-  });
-
-  await prisma.phoneOtp.create({
-    data: {
-      phoneHash,
-      codeHash: hashOtp(code, phoneHash),
-      expiresAt,
-    },
-  });
-
-  const sms = await sendOtpSms(normalized, code);
-  if (!sms.ok) {
+  const sent = await issueOtp(prisma, phoneHash, code, () => sendOtpSms(normalized, code))
+    .catch(() => false);
+  if (!sent) {
     return NextResponse.json(
       { error: "Could not send OTP — try again shortly" },
       { status: 503 },
@@ -107,7 +94,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     ok: true,
     hint: phoneHint(normalized),
-    expiresInSec: 600,
+    expiresInSec: otpLifetimeSeconds,
     message:
       "OTP sent. Verification is by phone only — we store a one-way hash, never show your number.",
     ...(allowDevOtpInResponse() ? { devCode: code } : {}),

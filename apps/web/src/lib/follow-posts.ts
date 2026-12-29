@@ -1,3 +1,4 @@
+import { linkedCards } from "@/lib/linked-cards";
 import { connectMongo } from "@/lib/mongo";
 import { FeedPost } from "@/lib/mongo-models";
 import { rules } from "@/lib/config";
@@ -36,12 +37,14 @@ export async function popularPostsByAuthor(
         const docs = await FeedPost.find({ authorAnonId: anonId })
           .sort({ votes: -1, hot: -1, createdAt: -1 })
           .limit(fetchLimit)
-          .select("title href votes mediaUrl mediaType type publicId")
+          .select("title href votes mediaUrl mediaType type publicId authorAnonId authorHash refId")
           .lean();
 
         const seen = new Set<string>();
         const posts: AuthorCarouselPost[] = [];
+        const linked = await linkedCards(docs);
         for (const d of docs) {
+          if (!linked(d)) continue;
           const id = String(d.publicId || d._id);
           if (!id || seen.has(id)) continue;
           seen.add(id);

@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -35,23 +36,18 @@ export function sessionCookieOptions(maxAgeSec = SESSION_TTL_MS / 1000) {
   };
 }
 
-/** Create DB session + set httpOnly cookie on the response */
-export async function createSession(
-  phoneHash: string,
-  res: NextResponse,
-): Promise<void> {
+/** The caller attaches the cookie only after the transaction commits. */
+export async function replaceSession(tx: Prisma.TransactionClient, phoneHash: string) {
   const token = newSessionToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-
-  await prisma.authSession.create({
-    data: {
-      tokenHash: hashToken(token),
-      phoneHash,
-      expiresAt,
-    },
+  const now = new Date();
+  await tx.authSession.updateMany({
+    where: { phoneHash, revokedAt: null },
+    data: { revokedAt: now },
   });
-
-  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
+  await tx.authSession.create({
+    data: { tokenHash: hashToken(token), phoneHash, expiresAt: new Date(now.getTime() + SESSION_TTL_MS) },
+  });
+  return token;
 }
 
 /** Revoke session from cookie and clear cookie */
@@ -87,7 +83,7 @@ export async function resolveSessionFromRequest(
   const row = await prisma.authSession.findUnique({
     where: { tokenHash: hashToken(token) },
   });
-  if (!row || row.revokedAt || row.expiresAt.getTime() < Date.now()) {
+  if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) {
     return null;
   }
 
@@ -118,7 +114,7 @@ export async function resolveSessionFromCookies(): Promise<ResolvedSession | nul
   const row = await prisma.authSession.findUnique({
     where: { tokenHash: hashToken(token) },
   });
-  if (!row || row.revokedAt || row.expiresAt.getTime() < Date.now()) {
+  if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) {
     return null;
   }
   return { phoneHash: row.phoneHash, sessionId: row.id };

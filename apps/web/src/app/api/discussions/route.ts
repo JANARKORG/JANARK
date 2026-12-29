@@ -1,3 +1,5 @@
+import { linkedAuthors } from "@/lib/identity";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { connectMongo } from "@/lib/mongo";
 import { Discussion, FeedPost } from "@/lib/mongo-models";
@@ -32,11 +34,11 @@ export async function GET(req: Request) {
   const discussions = await Discussion.find(filter)
     .sort({ createdAt: -1 })
     .limit(100)
-    .select("-authorHash -voters")
+    .select("-voters")
     .lean();
 
   return NextResponse.json({
-    discussions: discussions.map((d) => ({
+    discussions: discussions.filter(await linkedAuthors(discussions)).map((d) => ({
       id: String(d._id),
       issueSlug: d.issueSlug,
       feedPostId: d.feedPostId,
@@ -53,8 +55,12 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  await connectMongo();
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
+  await connectMongo();
   const gate = await guardAnonymousWrite({
     action: "discussion",
     body,

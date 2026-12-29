@@ -1,3 +1,5 @@
+import { AuthorLink } from "@/components/AuthorLink";
+import { civicAuthorsReady } from "@/lib/identity";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -26,6 +28,8 @@ export default async function VotePage({ params }: Props) {
   const { id } = await params;
   const row = await prisma.proposal.findUnique({ where: { id } });
   if (!row) notFound();
+  const byline = await civicAuthorsReady()
+    ? await prisma.proposalAuthor.findUnique({ where: { proposalId: row.id } }) : null;
   const proposal = mapProposal(row);
 
   const others = await prisma.proposal.findMany({
@@ -40,6 +44,7 @@ export default async function VotePage({ params }: Props) {
         Open reform vote
       </p>
       <h1 className="font-display mt-2 break-words text-3xl text-navy sm:text-4xl">{proposal.title}</h1>
+      {byline && <p className="mt-2 text-sm"><AuthorLink anonId={byline.anonId} /></p>}
       <NonBindingLabel className="mt-3" />
 
       <p className="mt-6 text-lg leading-relaxed text-navy/90">

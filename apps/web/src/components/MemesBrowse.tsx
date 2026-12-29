@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { usePublicList } from "./usePublicList";
+import { useState } from "react";
 import Link from "next/link";
 import { MemeCard, type MemeCardData } from "@/components/MemeCard";
 import {
@@ -10,32 +11,11 @@ import {
 import { portalHref } from "@/lib/paths";
 
 export function MemesBrowse() {
-  const [memes, setMemes] = useState<MemeCardData[]>([]);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"hot" | "new">("hot");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({ sort });
-      if (q.trim()) params.set("q", q.trim());
-      const res = await fetch(`/api/memes?${params}`, { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not load memes");
-      setMemes((data.memes ?? []) as MemeCardData[]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load memes");
-    } finally {
-      setLoading(false);
-    }
-  }, [q, sort]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const params = new URLSearchParams({ sort });
+  if (q.trim()) params.set("q", q.trim());
+  const { items: memes, loading, failure } = usePublicList<MemeCardData>("/api/memes?" + params, "memes");
 
   const adBreaks = useFeedAdBreakIndexes(memes.length, `${sort}|${q}`);
 
@@ -76,11 +56,10 @@ export function MemesBrowse() {
         </div>
       </div>
 
+      {failure}
       {loading ? (
         <p className="mt-10 text-sm text-muted">Loading…</p>
-      ) : error ? (
-        <p className="mt-10 text-sm text-danger">{error}</p>
-      ) : memes.length === 0 ? (
+      ) : failure && !memes.length ? null : memes.length === 0 ? (
         <div className="mt-10 border border-dashed border-line px-6 py-12 text-center">
           <p className="text-muted">No memes yet.</p>
           <Link

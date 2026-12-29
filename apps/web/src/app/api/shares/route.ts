@@ -1,3 +1,5 @@
+import { linkedAuthors } from "@/lib/identity";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -51,12 +53,16 @@ export async function GET(req: Request) {
     take: 60,
   });
   return NextResponse.json({
-    shares: shares.map((s) => publicShare(s)),
+    shares: shares.filter(await linkedAuthors(shares)).map((s) => publicShare(s)),
   });
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
   const gate = await guardAnonymousWrite({
     action: "share-create",
     body,

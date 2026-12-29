@@ -1,3 +1,4 @@
+import { clearTabDrafts, sessionEnded } from "./draft-storage";
 const PHONE_SESSION = "janark_phone_session";
 /** Legacy keys — cleared on read so phone hashes are not left in localStorage */
 const LEGACY_VOTER_KEY = "janark_voter_key";
@@ -76,12 +77,14 @@ export function savePhoneSession(session: PhoneSession) {
     anonymous: true,
     authenticated: true,
   };
-  localStorage.setItem(PHONE_SESSION, JSON.stringify(safe));
+  try { localStorage.setItem(PHONE_SESSION, JSON.stringify(safe)); } catch { /* Cookie still authorizes requests. */ }
 }
 
 export async function clearPhoneSession() {
   scrubLegacySecrets();
-  localStorage.removeItem(PHONE_SESSION);
+  clearTabDrafts();
+  try { localStorage.removeItem(PHONE_SESSION); } catch { /* Still revoke the cookie. */ }
+  window.dispatchEvent(new Event(sessionEnded));
   try {
     await fetch("/api/auth/logout", {
       method: "POST",

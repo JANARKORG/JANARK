@@ -1,5 +1,6 @@
 package org.janark.app.ui.shell
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -117,10 +118,10 @@ fun JanarkScaffold(
                     .padding(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.janark_logo), null, Modifier.size(40.dp))
+                    Image(painterResource(if (c.background.toC().luminance() < 0.4f) R.drawable.janark_logo_white else R.drawable.janark_logo), null, Modifier.size(40.dp))
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("Janark", fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = c.foreground.toC())
+                        Text("Janark", fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = c.foreground.toC())
                         Text(session.anonId ?: "Browse freely", color = c.muted.toC(), fontSize = 12.sp)
                     }
                 }
@@ -148,9 +149,9 @@ fun JanarkScaffold(
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.janark_logo), null, Modifier.size(28.dp))
+                            Image(painterResource(R.drawable.janark_logo_white), null, Modifier.size(28.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Janark", fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, color = c.onChrome.toC())
+                            Text("Janark", fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, color = c.onChrome.toC())
                         }
                     },
                     navigationIcon = {

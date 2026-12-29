@@ -1,3 +1,5 @@
+import { hasLinkedAuthor } from "@/lib/identity";
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -50,7 +52,7 @@ export async function GET(
       votes: voterKey ? { where: { voterKey }, take: 1 } : false,
     },
   });
-  if (!meme) {
+  if (!meme || !await hasLinkedAuthor(meme)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   const myVote =
@@ -63,6 +65,8 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const paused = requireCapability("reactions");
+  if (paused) return paused;
   const { id } = await params;
   const body = (await req.json()) as Record<string, unknown>;
   const action = String(body.action ?? "vote");

@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/components/AuthModal";
+import { useCreateDraft } from "./useCreateDraft";
+import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
   CivicCreateShell,
   createBodyClass,
@@ -14,12 +15,19 @@ import { termsPayload } from "@/lib/civic-post-terms";
 import { portalHref } from "@/lib/paths";
 
 export function CreateMemeComposer() {
+  const { sessionReady, session } = useHydratedSession();
+  if (!sessionReady) return <DraftSessionCheck />;
+  return <MemeDraft key={session?.anonId ?? "guest"} />;
+}
+
+const empty = { title: "", caption: "", imageUrl: "", tags: "#janark" };
+
+function MemeDraft() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
-  const [title, setTitle] = useState("");
-  const [caption, setCaption] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
-  const [tags, setTags] = useState("#janark");
+  const { draft, patch, draftNote, saveDraftNow, clearDraft } =
+    useCreateDraft("janark-meme-draft-v1", empty);
+  const { title, caption, imageUrl, tags } = draft;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
@@ -58,7 +66,9 @@ export function CreateMemeComposer() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not post meme");
       const id = data.meme?.id as string | undefined;
-      router.push(id ? portalHref(`/memes/${id}`) : portalHref("/memes"));
+      if (!id) throw new Error("Publication could not be confirmed.");
+      clearDraft();
+      router.push(portalHref(`/memes/${id}`));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not post meme");
     } finally {
@@ -69,7 +79,7 @@ export function CreateMemeComposer() {
   return (
     <CivicCreateShell
       intent="Post a meme"
-      support="Civic humor with a point — add at least one hashtag."
+      support="Add at least one hashtag. Drafts keep text and attached media links in this tab. Reattach any file that has not finished uploading."
       backHref={portalHref("/memes")}
       backLabel="Memes"
       error={error}
@@ -83,8 +93,8 @@ export function CreateMemeComposer() {
       acceptedTerms={acceptedTerms}
       onAcceptedChange={setAcceptedTerms}
       termsId="meme-terms"
-      draftNote={null}
-      onSaveDraft={() => {}}
+      draftNote={draftNote}
+      onSaveDraft={saveDraftNow}
       publishLabel="Publish meme"
       publishing={saving}
       canPublish={
@@ -93,22 +103,22 @@ export function CreateMemeComposer() {
     >
       <input
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => patch({ title: e.target.value })}
         placeholder="Title"
         className={createQuietInputClass}
         maxLength={120}
       />
       <textarea
         value={caption}
-        onChange={(e) => setCaption(e.target.value)}
+        onChange={(e) => patch({ caption: e.target.value })}
         placeholder="Caption (optional)"
         rows={3}
         className={createBodyClass}
       />
-      <MediaAttach value={imageUrl} onChange={setImageUrl} label="Meme media" required />
+      <MediaAttach value={imageUrl} onChange={(imageUrl) => patch({ imageUrl })} label="Meme media" required />
       <input
         value={tags}
-        onChange={(e) => setTags(e.target.value)}
+        onChange={(e) => patch({ tags: e.target.value })}
         placeholder="Hashtags (#janark #roads)"
         className={createQuietInputClass}
       />

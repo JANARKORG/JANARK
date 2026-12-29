@@ -1,9 +1,11 @@
+import { withAvatars } from "@/lib/public-avatars";
+import { followCounts, followPeople } from "@/lib/profile-graph";
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail, liveJson } from "@/lib/http";
 import {
-  displayAnonLabel,
   identityByAnonId,
   isValidAnonId,
 } from "@/lib/identity";
@@ -21,14 +23,6 @@ async function followerAnonFromRequest(req: Request): Promise<string | null> {
     select: { anonId: true },
   });
   return identity?.anonId ?? null;
-}
-
-async function followCounts(anonId: string) {
-  const [followers, following] = await Promise.all([
-    prisma.anonFollow.count({ where: { followingId: anonId } }),
-    prisma.anonFollow.count({ where: { followerId: anonId } }),
-  ]);
-  return { followers, following };
 }
 
 /** GET ?anonId=jn-… → counts + whether the viewer follows them */
@@ -61,32 +55,8 @@ export async function GET(req: Request) {
       )
     : false;
 
-  let people: Array<{ anonId: string; label: string }> | undefined;
-  if (list === "followers" || list === "following") {
-    if (list === "followers") {
-      const rows = await prisma.anonFollow.findMany({
-        where: { followingId: anonId },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-        select: { followerId: true },
-      });
-      people = rows.map((r) => ({
-        anonId: r.followerId,
-        label: displayAnonLabel(r.followerId),
-      }));
-    } else {
-      const rows = await prisma.anonFollow.findMany({
-        where: { followerId: anonId },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-        select: { followingId: true },
-      });
-      people = rows.map((r) => ({
-        anonId: r.followingId,
-        label: displayAnonLabel(r.followingId),
-      }));
-    }
-  }
+  const people = list === "followers" || list === "following"
+    ? await followPeople(anonId, list) : undefined;
 
   return liveJson({
     anonId,
@@ -95,7 +65,7 @@ export async function GET(req: Request) {
     viewerFollows,
     isSelf: Boolean(viewerAnonId && viewerAnonId === anonId),
     viewerAnonId: viewerAnonId ?? null,
-    ...(people ? { people, list } : {}),
+    ...(people ? { people: await withAvatars(people), list } : {}),
   });
 }
 
@@ -104,6 +74,8 @@ export async function GET(req: Request) {
  * Optional action: "follow" | "unfollow" to force a state.
  */
 export async function POST(req: Request) {
+  const paused = requireCapability("follows");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
     action: "anon-follow",

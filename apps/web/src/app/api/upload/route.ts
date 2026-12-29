@@ -1,3 +1,4 @@
+import { requireCapability } from "@/lib/capabilities";
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
@@ -72,6 +73,8 @@ function matchesMagic(
  * See ADR-0001. Default provider is local disk; SeaweedFS via env switch.
  */
 export async function POST(req: Request) {
+  const paused = requireCapability("uploads");
+  if (paused) return paused;
   const origin = assertSameOrigin(req);
   if (!origin.ok) {
     return NextResponse.json({ error: origin.error }, { status: 403 });

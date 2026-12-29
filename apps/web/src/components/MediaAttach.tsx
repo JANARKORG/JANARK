@@ -1,5 +1,7 @@
 "use client";
 
+import { UPLOAD_KEY_RE } from "@/lib/object-storage/types";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { detectMediaType, type MediaType } from "@/lib/media";
 import { MediaViewer } from "@/components/MediaViewer";
@@ -85,6 +87,16 @@ export function MediaAttach({
   const invalidGif =
     gifOnly && value.trim() && mediaType !== null && mediaType !== "gif";
 
+  const pendingUpload = useRef<AbortController | null>(null);
+  function cancelUpload() {
+    pendingUpload.current?.abort();
+    pendingUpload.current = null;
+    setBusy(false);
+    setError(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+  useEffect(() => () => pendingUpload.current?.abort(), []);
+
   const uploadFile = useCallback(
     async (file: File) => {
       setError(null);
@@ -102,6 +114,9 @@ export function MediaAttach({
       if (!voterKey) return;
 
       setOpen(true);
+      pendingUpload.current?.abort();
+      const controller = new AbortController();
+      pendingUpload.current = controller;
       setBusy(true);
       try {
         const form = new FormData();
@@ -110,8 +125,10 @@ export function MediaAttach({
           method: "POST",
           credentials: "same-origin",
           body: form,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
         });
         const text = await res.text();
+        if (controller.signal.aborted) return;
         let data: { error?: string; url?: string } = {};
         try {
           data = text ? (JSON.parse(text) as typeof data) : {};
@@ -120,16 +137,24 @@ export function MediaAttach({
           return;
         }
         if (!res.ok) {
-          setError(data.error ?? "Upload failed");
+          setError(data?.error ?? (res.status === 413 ? "File too large. Choose a smaller file." : res.status === 401 ? "Log in again to upload." : "Upload failed"));
           return;
         }
-        onChange(String(data.url ?? ""));
+        if (typeof data?.url !== "string" || !data.url.startsWith("/uploads/") ||
+            !UPLOAD_KEY_RE.test(data.url.slice("/uploads/".length))) {
+          setError("Upload could not be confirmed. Try again.");
+          return;
+        }
+        onChange(data.url);
         setMode("upload");
       } catch {
-        setError("Network error while uploading");
+        if (!controller.signal.aborted) setError("Network error while uploading");
       } finally {
-        setBusy(false);
-        if (fileRef.current) fileRef.current.value = "";
+        if (pendingUpload.current === controller) {
+          pendingUpload.current = null;
+          setBusy(false);
+          if (fileRef.current) fileRef.current.value = "";
+        }
       }
     },
     [ensureAuth, gifOnly, onChange],
@@ -165,6 +190,7 @@ export function MediaAttach({
   }, [gifOnly, uploadFile]);
 
   function clear() {
+    cancelUpload();
     onChange("");
     setError(null);
     if (!required) setOpen(false);
@@ -247,7 +273,7 @@ export function MediaAttach({
               <input
                 type="url"
                 value={value.startsWith("/uploads/") ? "" : value}
-                onChange={(e) => onChange(e.target.value)}
+                onChange={(e) => { cancelUpload(); onChange(e.target.value); }}
                 className="w-full border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-amber"
                 placeholder="Or paste GIF link (giphy.com, tenor.com, or .gif)"
               />
@@ -306,7 +332,7 @@ export function MediaAttach({
       <div className="flex flex-wrap gap-2 text-sm">
         <button
           type="button"
-          onClick={() => setMode("upload")}
+          onClick={() => { cancelUpload(); setMode("upload"); }}
           className={
             mode === "upload"
               ? "border border-navy bg-chrome px-3 py-1.5 text-on-chrome"
@@ -317,7 +343,7 @@ export function MediaAttach({
         </button>
         <button
           type="button"
-          onClick={() => setMode("link")}
+          onClick={() => { cancelUpload(); setMode("link"); }}
           className={
             mode === "link"
               ? "border border-navy bg-chrome px-3 py-1.5 text-on-chrome"
@@ -354,7 +380,7 @@ export function MediaAttach({
             type="url"
             required={required && !value.startsWith("/uploads/")}
             value={value.startsWith("/uploads/") ? "" : value}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => { cancelUpload(); onChange(e.target.value); }}
             className="w-full border border-line bg-white px-3 py-2 text-navy outline-none focus:border-amber"
             placeholder="https://… .gif · .png · .jpg · .mp4 · .webm"
           />

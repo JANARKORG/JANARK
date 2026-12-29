@@ -1,3 +1,6 @@
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
+import { publication, publicBallot, definitionsAvailable } from "@/lib/ballot-definition";
+import { validOptions } from "@/lib/ballot";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -12,7 +15,7 @@ import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail } from "@/lib/http";
 import { requireCivicPostTerms } from "@/lib/civic-post-terms";
 import { parseOptionalMedia } from "@/lib/media";
-import { publicAuthorFromVoterKey } from "@/lib/identity";
+import { civicAuthorsReady, publicAuthorFromVoterKey } from "@/lib/identity";
 import { allocatePublicPostId } from "@/lib/public-id";
 import {
   buildFeedTags,
@@ -33,14 +36,22 @@ function slugify(title: string) {
 }
 
 export async function GET() {
-  const proposals = await prisma.proposal.findMany({
-    orderBy: { totalVotes: "desc" },
+  const available = await definitionsAvailable(prisma);
+  const orderBy = { totalVotes: "desc" } as const;
+  const proposals = available
+    ? await prisma.proposal.findMany({ orderBy, include: { ballotDefinition: true } })
+    : (await prisma.proposal.findMany({ orderBy })).map(p => ({ ...p, ballotDefinition: null }));
+  return NextResponse.json({
+    proposals: proposals.map(p => ({ ...mapProposal(p), ballot: publicBallot(p, p.ballotDefinition) })),
   });
-  return NextResponse.json({ proposals: proposals.map(mapProposal) });
 }
 
 export async function POST(req: Request) {
+  const paused = requireCapability("proposals");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
   const gate = await guardAnonymousWrite({
     action: "proposal-create",
     body,
@@ -68,23 +79,34 @@ export async function POST(req: Request) {
     id = `${id}-${Date.now().toString(36)}`;
   }
 
-  const voteTypeRaw = String(body.voteType ?? "");
-  const voteType = (["likert", "checklist", "preference"] as const).includes(
-    voteTypeRaw as "likert" | "checklist" | "preference",
-  )
-    ? (voteTypeRaw as "likert" | "checklist" | "preference")
-    : "likert";
+  const voteType = body.voteType ?? "likert";
+  if (voteType !== "likert" && voteType !== "checklist" && voteType !== "preference") {
+    return NextResponse.json({ error: "Unknown ballot type" }, { status: 400 });
+  }
+  if (voteType !== "likert" && !validOptions(body.options)) {
+    return NextResponse.json({ error: "Invalid ballot options" }, { status: 400 });
+  }
 
+  const definition = publication(body);
+  if (!definition) return NextResponse.json({ error: "Invalid UTC ballot window or eligibility" }, { status: 400 });
+  if (!await definitionsAvailable(prisma)) {
+    return NextResponse.json({ error: "Poll publication is paused" }, { status: 503 });
+  }
   const media = parseOptionalMedia(body);
   if (media.error) {
     return NextResponse.json({ error: media.error }, { status: 400 });
   }
 
+  if (!await civicAuthorsReady()) {
+    return NextResponse.json({ error: "Publishing temporarily unavailable" }, { status: 503 });
+  }
   const author = await publicAuthorFromVoterKey(String(body.voterKey ?? ""));
+  if (!author) return NextResponse.json({ error: "Profile required" }, { status: 401 });
   const publicId = await allocatePublicPostId();
 
   const proposal = await prisma.proposal.create({
     data: {
+      attribution: { create: { anonId: author.authorAnonId } },
       id,
       publicId,
       title,
@@ -102,8 +124,9 @@ export async function POST(req: Request) {
           ? body.argumentsAgainst
           : ["Needs careful design"],
       ),
+      ballotDefinition: { create: definition },
       voteType,
-      options: body.options ? JSON.stringify(body.options) : null,
+      options: voteType === "likert" ? null : JSON.stringify(body.options),
       results: null,
       totalVotes: 0,
       issueSlug:
@@ -140,8 +163,8 @@ export async function POST(req: Request) {
     hot: true,
     tags: buildFeedTags(["vote"], topics),
     refId: id,
-    author: author?.authorLabel ?? "Citizen",
-    authorAnonId: author?.authorAnonId,
+    author: author.authorLabel,
+    authorAnonId: author.authorAnonId,
     mediaUrl: media.mediaUrl ?? undefined,
     mediaType: media.mediaType ?? undefined,
   });
@@ -153,5 +176,5 @@ export async function POST(req: Request) {
   });
   await bumpMongoStats({ activeProposals: 1, citizens: 1 });
 
-  return NextResponse.json({ proposal: mapProposal(proposal) }, { status: 201 });
+  return NextResponse.json({ proposal: { ...mapProposal(proposal), ballot: publicBallot(proposal, definition) } }, { status: 201 });
 }

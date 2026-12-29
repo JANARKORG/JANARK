@@ -1,3 +1,4 @@
+import { capabilities } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
@@ -112,6 +113,10 @@ export function middleware(req: NextRequest) {
   }
 
   const { pathname, search } = req.nextUrl;
+  if ((pathname.startsWith("/uploads/") || pathname.startsWith("/api/uploads/") ||
+       pathname.startsWith(PORTAL_BASE + "/uploads/")) && !capabilities().features.mediaDelivery) {
+    return withSecurityHeaders(new NextResponse(null, { status: 404 }));
+  }
 
   if (
     pathname.startsWith("/api/") ||
@@ -153,6 +158,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
+    "/uploads/:path*", "/api/uploads/:path*", "/unreleased/uploads/:path*",
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

@@ -459,8 +459,7 @@ async function flush(
 }
 
 /**
- * Collects visit telemetry for every page. Public identity remains anonId only;
- * phone linkage happens server-side after OTP via opaque visitorId.
+ * Visit telemetry is independent of phone verification and account sessions.
  */
 export function VisitTelemetry() {
   const pathname = usePathname() || "/";

@@ -1,3 +1,5 @@
+import { commentVisibilityReady } from "@/lib/comment-visibility";
+import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail, liveJson } from "@/lib/http";
@@ -17,8 +19,15 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** PATCH — author edits own comment */
 export async function PATCH(req: Request, ctx: Ctx) {
+  const paused = requireCapability("comments");
+  if (paused) return paused;
   const { id } = await ctx.params;
   const body = (await req.json()) as Record<string, unknown>;
+  const blockedMedia = checkMediaFields(body);
+  if (blockedMedia) return blockedMedia;
+  if (!await commentVisibilityReady()) {
+    return liveJson({ error: "Comments temporarily unavailable" }, { status: 503 });
+  }
   const gate = await guardAnonymousWrite({
     action: "comment-edit",
     body,
@@ -69,12 +78,17 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
 /** DELETE — author deletes own comment (and its replies) */
 export async function DELETE(req: Request, ctx: Ctx) {
+  const paused = requireCapability("comments");
+  if (paused) return paused;
   const { id } = await ctx.params;
   let body: Record<string, unknown> = {};
   try {
     body = (await req.json()) as Record<string, unknown>;
   } catch {
     body = {};
+  }
+  if (!await commentVisibilityReady()) {
+    return liveJson({ error: "Comments temporarily unavailable" }, { status: 503 });
   }
   const gate = await guardAnonymousWrite({
     action: "comment-delete",

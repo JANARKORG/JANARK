@@ -72,27 +72,43 @@ export function SocialShare({
     [absoluteUrl, title, text],
   );
 
+  const manual = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (status === absoluteUrl) {
+      manual.current?.focus();
+      manual.current?.select();
+    }
+  }, [status, absoluteUrl]);
+
+  const feedback = status === absoluteUrl ? (
+    <label className="block p-2 text-xs">
+      <span role="status">Clipboard unavailable. Copy this link manually.</span>
+      <input ref={manual} readOnly value={absoluteUrl} className="block w-full" />
+    </label>
+  ) : status ? <p role="status" className="p-2 text-xs text-success">{status}</p> : null;
+
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(absoluteUrl);
       setStatus("Link copied");
-      setTimeout(() => setStatus(null), 2500);
+      setTimeout(() => setStatus(old => old === "Link copied" ? null : old), 2500);
+      return true;
     } catch {
       setStatus(absoluteUrl);
+      return false;
     }
   }
 
   async function onShare(platform: SocialPlatform) {
-    await trackShare(platform, path, title);
+    void trackShare(platform, path, title);
 
     if (platform === "copy") {
-      await copyLink();
-      onDone?.();
+      if (await copyLink()) onDone?.();
       return;
     }
 
     if (platform === "stories") {
-      await copyLink();
+      if (!(await copyLink())) return;
       window.open(urls.stories, "_blank", "noopener,noreferrer");
       setStatus("Link copied — ready to paste where you share");
       onDone?.();
@@ -155,11 +171,7 @@ export function SocialShare({
             </li>
           ) : null}
         </ul>
-        {status ? (
-          <p className="border-t border-line px-3 py-2 text-xs text-success">
-            {status}
-          </p>
-        ) : null}
+        {feedback}
       </div>
     );
   }
@@ -194,7 +206,7 @@ export function SocialShare({
           </button>
         )}
       </div>
-      {status && <p className="mt-2 text-xs text-success">{status}</p>}
+      {feedback}
     </div>
   );
 }
@@ -210,6 +222,8 @@ export function ShareMenuButton({
   text?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [offset, setOffset] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -218,7 +232,7 @@ export function ShareMenuButton({
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") { setOpen(false); trigger.current?.focus(); }
     }
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -232,8 +246,12 @@ export function ShareMenuButton({
     <div className="relative" ref={rootRef}>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
+        ref={trigger}
+        onClick={(e) => {
+          const x = e.currentTarget.getBoundingClientRect().left;
+          setOffset(Math.max(8 - x, Math.min(0, window.innerWidth - 232 - x)));
+          setOpen(v => !v);
+        }}
         aria-expanded={open}
         aria-label="Share"
         title="Share"
@@ -242,7 +260,7 @@ export function ShareMenuButton({
         <IconShare />
       </button>
       {open ? (
-        <div className="absolute left-0 bottom-full z-30 mb-1 sm:bottom-auto sm:top-full sm:mb-0 sm:mt-1">
+        <div style={{ left: offset }} className="absolute bottom-full z-30 mb-1 sm:bottom-auto sm:top-full sm:mb-0 sm:mt-1">
           <SocialShare
             path={path}
             title={title ?? "Janark"}

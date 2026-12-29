@@ -1,3 +1,4 @@
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import {
@@ -43,6 +44,8 @@ const PLATFORM_LABEL: Record<string, string> = {
  * Server-side outbound publishing is OFF by default (ALLOW_CITIZEN_SOCIAL_PUBLISH=1 to enable).
  */
 export async function POST(req: Request) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
     action: "social-share",

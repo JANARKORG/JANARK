@@ -1,0 +1,4 @@
+CartoonSet by Google LLC, CC BY 4.0
+https://google.github.io/cartoonset/download.html
+https://creativecommons.org/licenses/by/4.0/
+Original PNGs from https://github.com/google/cartoonset/tree/master/images

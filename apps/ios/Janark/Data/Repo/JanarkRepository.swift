@@ -30,11 +30,9 @@ final class JanarkRepository {
 
     func verifyOtp(phone: String, code: String) async -> Outcome<UiSession> {
         await syncBase()
-        let visitor = session.visitorId()
         let body = JSONPayload.write {
             $0["phone"] = phone
             $0["code"] = code
-            $0["visitorId"] = visitor
         }
         let r = await api.verifyOtp(body: body)
         switch r {
@@ -112,19 +110,15 @@ final class JanarkRepository {
         return await api.demand(id: id)
     }
 
-    func signDemand(id: String, name: String, pin: String, phone: String) async -> Outcome<DemandSignResponse> {
+    func signDemand(id: String, versionId: String, name: String, pin: String, phone: String) async -> Outcome<DemandSignResponse> {
         await syncBase()
         let body = JSONPayload.write {
+            $0["versionId"] = versionId
             $0["fullName"] = name
             $0["postalCode"] = pin
             $0["phone"] = phone
         }
         return await api.signDemand(id: id, body: body)
-    }
-
-    /// UI-friendly labels matching form fields.
-    func signDemand(id: String, fullName: String, postalCode: String, phone: String) async -> Outcome<DemandSignResponse> {
-        await signDemand(id: id, name: fullName, pin: postalCode, phone: phone)
     }
 
     func deleteDemand(id: String) async -> Outcome<OkResponse> {
@@ -236,9 +230,13 @@ final class JanarkRepository {
         return await api.myBallot(proposalId: id)
     }
 
-    func castBallot(id: String, choice: Any) async -> Outcome<CastVoteResponse> {
+    func castBallot(id: String, definitionId: String, requestId: String, choice: Any) async -> Outcome<CastVoteResponse> {
         await syncBase()
-        let body = JSONPayload.write { $0["choice"] = choice }
+        let body = JSONPayload.write {
+            $0["requestId"] = requestId
+            $0["choice"] = choice
+            $0["definitionId"] = definitionId
+        }
         return await api.castBallot(id: id, body: body)
     }
 

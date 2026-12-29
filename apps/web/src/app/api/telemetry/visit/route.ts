@@ -1,10 +1,9 @@
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { assertRateLimit, hashClientFingerprint } from "@/lib/anti-bot";
 import { assertSameOrigin } from "@/lib/origin";
-import { resolveSessionFromRequest } from "@/lib/session";
 import {
   isValidVisitorId,
-  linkVisitorToPhone,
   upsertVisitSession,
 } from "@/lib/telemetry";
 
@@ -14,9 +13,11 @@ export const fetchCache = "force-no-store";
 
 /**
  * Ingest visit telemetry. Never accepts or returns phone numbers.
- * When an auth session cookie is present, links visitorId → phoneHash server-side.
+ * Visit records stay independent of the authentication cookie.
  */
 export async function POST(req: Request) {
+  const paused = requireCapability("telemetry");
+  if (paused) return paused;
   const origin = assertSameOrigin(req);
   if (!origin.ok) {
     return NextResponse.json({ error: origin.error }, { status: 403 });
@@ -47,32 +48,12 @@ export async function POST(req: Request) {
 
   const events = Array.isArray(body.events) ? body.events : [];
 
-  const auth = await resolveSessionFromRequest(req);
-  let phoneHash: string | null = null;
-  let anonId: string | null = null;
-  if (auth) {
-    phoneHash = auth.phoneHash;
-    const { prisma } = await import("@/lib/db");
-    const identity = await prisma.phoneIdentity.findUnique({
-      where: { phoneHash: auth.phoneHash },
-      select: { anonId: true },
-    });
-    anonId = identity?.anonId ?? null;
-    await linkVisitorToPhone({
-      visitorId,
-      phoneHash: auth.phoneHash,
-      anonId,
-    });
-  }
-
   const result = await upsertVisitSession({
     req,
     visitorId,
     sessionId: typeof body.sessionId === "string" ? body.sessionId : null,
     client,
     events: events as Array<{ kind: string; path?: string; data?: unknown }>,
-    phoneHash,
-    anonId,
   });
 
   // Never echo phoneHash / IP / full snapshot

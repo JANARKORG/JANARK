@@ -14,6 +14,7 @@ type Props = {
   isMine?: boolean;
   /** Editable text fields sent on PATCH */
   fields: FieldMap;
+  versionId?: string;
   /** Optional labels for fields */
   labels?: Record<string, string>;
   onUpdated?: (payload: unknown) => void;
@@ -29,6 +30,7 @@ export function OwnContentMenu({
   authorAnonId,
   isMine: isMineProp,
   fields,
+  versionId,
   labels = {},
   onUpdated,
   onDeleted,
@@ -56,7 +58,7 @@ export function OwnContentMenu({
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...draft, website: "" }),
+        body: JSON.stringify({ ...draft, versionId, website: "" }),
       });
       const data = await res.json();
       if (!res.ok) {

@@ -94,7 +94,7 @@ export async function sendOtpSms(
     return sendMsg91(to, code);
   }
 
-  if (process.env.NODE_ENV !== "production" || process.env.ALLOW_OTP_WITHOUT_SMS === "1") {
+  if (process.env.NODE_ENV !== "production") {
     return { ok: true, provider: "none" };
   }
   return { ok: false, error: "SMS delivery is not configured" };

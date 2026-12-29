@@ -91,7 +91,7 @@ fun PetitionsScreen(onNavigate: (String) -> Unit) {
                         Text(d.title, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = c.foreground.toC(), modifier = Modifier.padding(top = 8.dp))
                         Text(d.ask, color = c.muted.toC(), modifier = Modifier.padding(top = 4.dp))
                         Text(
-                            "${indianCount(d.supportCount)} signs · ${d.locationLabel ?: d.state ?: "India"} · ${relativeTime(d.createdAt) ?: ""}",
+                            "${indianCount(d.currentVersionSupportCount)} for current wording · ${d.locationLabel ?: d.state ?: "India"} · ${relativeTime(d.createdAt) ?: ""}",
                             color = c.muted.toC(),
                             fontSize = 12.sp,
                             modifier = Modifier.padding(top = 8.dp),

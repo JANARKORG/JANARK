@@ -1596,6 +1596,7 @@ async function main() {
     for (const c of supporters) {
       await prisma.demandSupport.create({
         data: {
+          revision: 1,
           demandId: id,
           voterKey: c.phoneHash,
           fullName: `Citizen ${c.anonId.slice(-4)} Demo`,

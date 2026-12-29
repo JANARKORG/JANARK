@@ -1,3 +1,5 @@
+import { AuthorLink } from "@/components/AuthorLink";
+import { civicAuthorsReady } from "@/lib/identity";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -47,6 +49,8 @@ export default async function IssueDetailPage({ params }: Props) {
   const { slug } = await params;
   const issueRow = await prisma.issue.findUnique({ where: { slug } });
   if (!issueRow) notFound();
+  const byline = await civicAuthorsReady()
+    ? await prisma.issueAuthor.findUnique({ where: { issueId: issueRow.id } }) : null;
 
   const live = await computeIssueLiveMetrics(slug);
   const issue = mapIssue({
@@ -77,6 +81,7 @@ export default async function IssueDetailPage({ params }: Props) {
       <h1 className="font-display mt-2 break-words text-3xl text-navy sm:text-5xl">
         {issue.title}
       </h1>
+      {byline && <p className="mt-2 text-sm"><AuthorLink anonId={byline.anonId} /></p>}
       <p className="mt-3 text-sm text-muted">
         {live.rating > 0 ? (
           <>

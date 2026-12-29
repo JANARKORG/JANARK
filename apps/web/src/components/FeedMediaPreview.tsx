@@ -1,14 +1,17 @@
 "use client";
 
+import { AttachmentImage } from "./AttachmentImage";
 import { useState } from "react";
 
 /** Feed media with optional sensitive blur (Settings → Feed & content). */
 export function FeedMediaPreview({
   mediaUrl,
+  alt,
   mediaType,
   blur,
 }: {
   mediaUrl: string;
+  alt: string;
   mediaType?: string | null;
   blur?: boolean;
 }) {
@@ -30,12 +33,11 @@ export function FeedMediaPreview({
           onClick={(e) => e.stopPropagation()}
         />
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={mediaUrl}
-          alt=""
+        <AttachmentImage
+          key={mediaUrl}
+          url={mediaUrl}
+          alt={alt}
           className={`max-h-64 w-full object-contain transition ${soft ? "scale-105 blur-xl" : ""}`}
-          loading="lazy"
         />
       )}
       {soft ? (

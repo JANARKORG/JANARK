@@ -12,10 +12,10 @@ export async function assertContentOwner(opts: {
   authorHash?: string | null;
   authorAnonId?: string | null;
 }): Promise<boolean> {
-  if (ownsByHash(opts.authorHash, opts.phoneHash)) return true;
-  if (!opts.authorAnonId) return false;
+  if (!opts.authorHash && !opts.authorAnonId) return false;
+  if (opts.authorHash != null && !ownsByHash(opts.authorHash, opts.phoneHash)) return false;
   const author = await publicAuthorFromVoterKey(opts.phoneHash);
-  return ownsByAnonId(opts.authorAnonId, author?.authorAnonId);
+  return !!author && (opts.authorAnonId == null || ownsByAnonId(opts.authorAnonId, author.authorAnonId));
 }
 
 /** Remove Mongo feed mirror(s) for a Prisma entity. */
@@ -75,21 +75,22 @@ export async function updateFeedMirrors(
 export async function deleteEngageForTarget(
   targetType: string,
   targetId: string,
+  db: Pick<typeof prisma, "engagementComment" | "engagementVote"> = prisma,
 ) {
-  const comments = await prisma.engagementComment.findMany({
+  const comments = await db.engagementComment.findMany({
     where: { targetType, targetId },
     select: { id: true },
   });
   const commentIds = comments.map((c) => c.id);
   if (commentIds.length) {
-    await prisma.engagementVote.deleteMany({
+    await db.engagementVote.deleteMany({
       where: { targetType: "comment", targetId: { in: commentIds } },
     });
   }
-  await prisma.engagementComment.deleteMany({
+  await db.engagementComment.deleteMany({
     where: { targetType, targetId },
   });
-  await prisma.engagementVote.deleteMany({
+  await db.engagementVote.deleteMany({
     where: { targetType, targetId },
   });
 }

@@ -80,7 +80,7 @@ struct DefaultEmpty: Codable, Hashable, Sendable {
 }
 
 @propertyWrapper
-struct DefaultEmptyArray<Element: Codable & Hashable & Sendable>: Codable, Hashable, Sendable {
+struct DefaultEmptyArray<Element: Codable & Sendable>: Codable, Sendable {
     var wrappedValue: [Element]
     init(wrappedValue: [Element] = []) { self.wrappedValue = wrappedValue }
     init(from decoder: Decoder) throws {
@@ -137,7 +137,7 @@ extension KeyedDecodingContainer {
     func decode(_ type: DefaultEmpty.Type, forKey key: Key) throws -> DefaultEmpty {
         try decodeIfPresent(DefaultEmpty.self, forKey: key) ?? DefaultEmpty(wrappedValue: "")
     }
-    func decode<T: Codable & Hashable & Sendable>(
+    func decode<T: Codable & Sendable>(
         _ type: DefaultEmptyArray<T>.Type,
         forKey key: Key
     ) throws -> DefaultEmptyArray<T> {
@@ -150,3 +150,6 @@ extension KeyedDecodingContainer {
         try decodeIfPresent(DefaultEmptyDoubleDict.self, forKey: key) ?? DefaultEmptyDoubleDict(wrappedValue: [:])
     }
 }
+
+extension DefaultEmptyArray: Equatable where Element: Equatable {}
+extension DefaultEmptyArray: Hashable where Element: Hashable {}

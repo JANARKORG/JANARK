@@ -1,3 +1,5 @@
+import { hasLinkedAuthor } from "@/lib/identity";
+import { requireCapability } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { connectMongo } from "@/lib/mongo";
@@ -26,7 +28,7 @@ function titleFromCaption(caption: string) {
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const share = await prisma.communityShare.findUnique({ where: { id } });
-  if (!share) {
+  if (!share || !await hasLinkedAuthor(share)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   const { authorHash, ...rest } = share;
@@ -57,6 +59,8 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const { id } = await ctx.params;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
@@ -116,6 +120,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {
+  const paused = requireCapability("publishing");
+  if (paused) return paused;
   const { id } = await ctx.params;
   let body: Record<string, unknown> = {};
   try {

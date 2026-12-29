@@ -73,6 +73,7 @@ export async function publicAuthorFromVoterKey(voterKey: string): Promise<{
     const ensured = await ensureAnonIdForHash(voterKey, identity.phoneHint);
     anonId = ensured.anonId;
   }
+  if (!isValidAnonId(anonId)) return null;
   return {
     authorAnonId: anonId,
     authorLabel: displayAnonLabel(anonId),
@@ -82,4 +83,43 @@ export async function publicAuthorFromVoterKey(voterKey: string): Promise<{
 export async function identityByAnonId(anonId: string) {
   if (!isValidAnonId(anonId)) return null;
   return prisma.phoneIdentity.findUnique({ where: { anonId } });
+}
+
+type Attribution = { authorAnonId?: string | null; authorHash?: string | null };
+
+/** Resolve a batch against SQL. Never choose between conflicting author keys. */
+export async function linkedAuthors(rows: readonly Attribution[]) {
+  const ids = [...new Set(rows.flatMap(r => r.authorAnonId ? [r.authorAnonId] : []))];
+  const hashes = [...new Set(rows.flatMap(r => !r.authorAnonId && r.authorHash ? [r.authorHash] : []))];
+  const profiles = ids.length || hashes.length ? await prisma.phoneIdentity.findMany({
+    where: { OR: [{ anonId: { in: ids } }, { phoneHash: { in: hashes } }] },
+    select: { anonId: true, phoneHash: true },
+  }) : [];
+  const byId = new Map(profiles.filter(p => isValidAnonId(p.anonId)).map(p => [p.anonId, p]));
+  const byHash = new Map([...byId.values()].map(p => [p.phoneHash, p]));
+  return (row: Attribution) => {
+    if (row.authorAnonId == null && row.authorHash == null) return true;
+    const owner = row.authorAnonId != null ? byId.get(row.authorAnonId) : byHash.get(row.authorHash!);
+    return !!owner && (row.authorHash == null || owner.phoneHash === row.authorHash);
+  };
+}
+
+export function authoredBy(anonId: string, phoneHash: string) {
+  return { OR: [
+    { authorAnonId: anonId, authorHash: phoneHash },
+    { authorAnonId: anonId, authorHash: null },
+    { authorAnonId: null, authorHash: phoneHash },
+  ] };
+}
+
+export async function hasLinkedAuthor(row: Attribution) {
+  return (await linkedAuthors([row]))(row);
+}
+
+export async function civicAuthorsReady() {
+  const [row] = await prisma.$queryRaw<{ n: bigint }[]>`
+    SELECT count(*) AS n FROM sqlite_master WHERE type='table'
+    AND name IN ('IssueAuthor','ProposalAuthor')
+  `;
+  return Number(row.n) === 2;
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import { usePublicList } from "./usePublicList";
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FeedCard } from "@/components/Ui";
 import {
@@ -32,6 +33,7 @@ type Post = {
   hot?: boolean;
   tags?: string[];
   author?: string;
+  authorAnonId?: string | null;
   createdAt?: string;
   refId?: string | null;
   mediaUrl?: string | null;
@@ -99,12 +101,7 @@ function HomeTrendingInner() {
   const district = searchParams.get("district") || "";
   const city = searchParams.get("city") || "";
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [hashtags, setHashtags] = useState<Hashtag[]>([]);
-  const [typeCounts, setTypeCounts] = useState<Record<string, number>>({});
-  const [locations, setLocations] = useState<Locations>(EMPTY_LOCATIONS);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [limit, setLimit] = useState(40);
   const [filterOpen, setFilterOpen] = useState(false);
 
   const queryString = useMemo(() => {
@@ -117,9 +114,9 @@ function HomeTrendingInner() {
     if (state) p.set("state", state);
     if (district) p.set("district", district);
     if (city) p.set("city", city);
-    p.set("limit", "40");
+    p.set("limit", String(limit));
     return p.toString();
-  }, [type, sort, tag, qParam, country, state, district, city]);
+  }, [type, sort, tag, qParam, country, state, district, city, limit]);
 
   const hasFilters =
     Boolean(tag || qParam || country || state || district || city) ||
@@ -151,60 +148,30 @@ function HomeTrendingInner() {
         p.delete("city");
       }
 
-      replacePortalHref(
-        router,
-        portalHrefWithSearch(pathname, p),
-      );
+      const href = portalHrefWithSearch(pathname, p);
+      if (key === "type") {
+        if (href !== window.location.pathname + window.location.search) {
+          window.history.pushState(null, "", href);
+        }
+      } else {
+        replacePortalHref(router, href);
+      }
     },
     [pathname, router, searchParams],
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/feed?${queryString}`, { cache: "no-store" });
-      const text = await res.text();
-      const data = text
-        ? (JSON.parse(text) as {
-            error?: string;
-            posts?: unknown[];
-            hashtags?: unknown[];
-            typeCounts?: Record<string, number>;
-            locations?: {
-              countries?: string[];
-              states?: string[];
-              districts?: string[];
-              cities?: string[];
-            };
-          })
-        : {};
-      if (!res.ok) throw new Error(data.error ?? "Could not load trending");
-      setPosts((data.posts as typeof posts) ?? []);
-      setHashtags((data.hashtags as typeof hashtags) ?? []);
-      setTypeCounts(data.typeCounts ?? {});
-      if (data.locations) {
-        setLocations({
-          countries: data.locations.countries?.length
-            ? data.locations.countries
-            : EMPTY_LOCATIONS.countries,
-          states: data.locations.states ?? [],
-          districts: data.locations.districts ?? [],
-          cities: data.locations.cities ?? [],
-        });
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      setLoading(false);
-    }
-  }, [queryString]);
-
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 20000);
-    return () => clearInterval(t);
-  }, [load]);
+  const {items: posts, meta, failure, loading} = usePublicList<Post, {
+    degraded?: boolean;
+    hashtags?: Hashtag[];
+    typeCounts?: Record<string, number>;
+    locations?: Locations;
+  }>("/api/feed?" + queryString, "posts", 20000);
+  const hashtags = meta?.hashtags ?? [];
+  // The API returns global totals. Hide them when they cannot describe this subset.
+  const scoped = Boolean(tag || qParam.trim() || country || state || district || city);
+  const typeCounts: Record<string, number> = scoped ? {} : meta?.typeCounts ?? {};
+  const locations = meta?.locations ?? EMPTY_LOCATIONS;
+  const degraded = meta?.degraded;
 
   const visiblePosts = useMemo(() => {
     if (prefs.showSharesInFeed || type !== "all") return posts;
@@ -238,17 +205,37 @@ function HomeTrendingInner() {
     );
   }
 
+  const categories = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!filterOpen) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setFilterOpen(false);
-    }
-    document.addEventListener("keydown", onKey);
+    const row = categories.current;
+    const selected = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!row || !selected) return;
+    const reveal = () => {
+      const bounds = row.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      const scale = bounds.width / row.offsetWidth || 1;
+      if (item.left < bounds.left) row.scrollLeft += (item.left - bounds.left) / scale;
+      else if (item.right > bounds.right) row.scrollLeft += (item.right - bounds.right) / scale;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(row);
+    resize.observe(selected);
+    return () => resize.disconnect();
+  }, [type, meta]);
+
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    if (!filterOpen || !node) return;
+    const trigger = document.activeElement;
+    node.showModal();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
+      node.close();
       document.body.style.overflow = prev;
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
     };
   }, [filterOpen]);
 
@@ -271,7 +258,7 @@ function HomeTrendingInner() {
     return parts;
   }, [city, district, state, country, type, tag, qParam, urlSort]);
 
-  const empty = !loading && posts.length === 0;
+  const empty = !failure && !loading && posts.length === 0;
 
   const emptyState = useMemo(() => {
     const extraFilters = Boolean(
@@ -562,9 +549,24 @@ function HomeTrendingInner() {
       ) : null}
 
       {filterOpen && (
-        <div
-          className="fixed inset-0 z-[80] flex items-end justify-center bg-chrome/45 p-0 sm:items-start sm:justify-center sm:p-6 sm:pt-20"
-          role="dialog"
+        <dialog
+          ref={dialog}
+          onCancel={() => setFilterOpen(false)}
+          onKeyDown={(event) => {
+            if (event.key !== "Tab" || event.defaultPrevented) return;
+            // Native dialogs make the background inert, but browsers can
+            // still move focus to their toolbar at either end of the dialog.
+            const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+              'button, input, select, textarea, a[href], [tabindex]',
+            )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (first && last && event.target === (event.shiftKey ? first : last)) {
+              event.preventDefault();
+              (event.shiftKey ? last : first).focus();
+            }
+          }}
+          className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 text-foreground z-[80] flex items-end justify-center bg-chrome/45 p-0 sm:items-start sm:justify-center sm:p-6 sm:pt-20"
           aria-modal="true"
           aria-labelledby="home-filter-title"
           onClick={(e) => {
@@ -615,14 +617,26 @@ function HomeTrendingInner() {
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
-      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+      {degraded && !failure && (
+        <p role="status" className="mt-2 text-sm text-muted">
+          Showing recent public records while live ranking is unavailable. Some posts and filters may be missing.
+        </p>
+      )}
+      {failure}
+      {scoped && !loading && !failure && (
+        <p role="status" className="mb-2 text-xs text-muted">
+          {visiblePosts.length} matching {visiblePosts.length === 1 ? "post" : "posts"} shown
+        </p>
+      )}
 
+      <div className="flex items-center gap-1 pb-2">
       <div
-        className="-mx-4 flex items-center gap-1 overflow-x-auto overscroll-x-contain px-4 pb-2 sm:mx-0 sm:overflow-visible sm:px-0"
-        role="tablist"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain max-sm:border-r max-sm:border-line max-sm:pr-2"
+        ref={categories}
+        role="group"
         aria-label="Community feed"
       >
         {TABS.map((t) => {
@@ -637,8 +651,7 @@ function HomeTrendingInner() {
             <button
               key={t.value}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => setParam("type", t.value)}
               className={`shrink-0 rounded-full px-4 py-2 text-sm transition ${
                 active
@@ -653,7 +666,7 @@ function HomeTrendingInner() {
             </button>
           );
         })}
-        <span className="w-6 shrink-0 sm:hidden" aria-hidden />
+      </div>
         <button
           type="button"
           onClick={() => setFilterOpen(true)}
@@ -676,6 +689,7 @@ function HomeTrendingInner() {
         </button>
       </div>
 
+      <p className="mb-2 text-xs text-muted sm:hidden">Swipe for more categories</p>
       <div className="mt-2 divide-y divide-line/70">
         {loading && posts.length === 0 && (
           <p className="py-16 text-sm text-muted">Loading feed…</p>
@@ -703,7 +717,7 @@ function HomeTrendingInner() {
         {visiblePosts.map((item, index) => (
           <div key={item.id}>
             <FeedAdBreak index={index} breakIndexes={adBreaks} />
-            <article className="min-w-0">
+            <div className="min-w-0">
             <FeedCard
               {...item}
               blurMedia={
@@ -726,9 +740,15 @@ function HomeTrendingInner() {
             <div className="mt-3 pl-5 sm:pl-6">
               <FeedEngage post={item} compact />
             </div>
-            </article>
+            </div>
           </div>
         ))}
+        {posts.length === limit && limit < 80 && (
+          <button type="button" disabled={loading} onClick={() => setLimit(80)}
+            className="rounded-lg border border-line px-4 py-2 text-sm text-navy">
+            Show more posts
+          </button>
+        )}
       </div>
     </section>
   );

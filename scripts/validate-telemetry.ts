@@ -1,17 +1,8 @@
-/**
- * Smoke-validate visit telemetry: sanitize privacy + DB roundtrip + OTP link.
- * Run: npx tsx scripts/validate-telemetry.ts
- */
-import { createHash } from "node:crypto";
-import { prisma } from "../apps/web/src/lib/db";
-import {
-  hashIp,
-  isValidVisitorId,
-  linkVisitorToPhone,
-  sanitizeClientSnapshot,
-  sanitizeEventData,
-  upsertVisitSession,
-} from "../apps/web/src/lib/telemetry";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { applyFixtureMigrations } from "./fixture-migrations";
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -24,6 +15,26 @@ function assert(cond: boolean, msg: string) {
 }
 
 async function main() {
+  const dir = mkdtempSync(join(tmpdir(), "janark-telemetry-"));
+  const file = join(dir, "fixture.db");
+  process.env.DATABASE_URL = "file:" + file;
+  process.env.NODE_ENV = "development";
+  process.env.JANARK_DISABLE_FEATURES = "";
+  const db = new DatabaseSync(file);
+  try { applyFixtureMigrations(db); } finally { db.close(); }
+  const { prisma } = await import("../apps/web/src/lib/db");
+  try {
+    await validate();
+  } finally {
+    await prisma.$disconnect();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function validate() {
+  const { prisma } = await import("../apps/web/src/lib/db");
+  const { hashIp, isValidVisitorId, sanitizeClientSnapshot, sanitizeEventData, upsertVisitSession } =
+    await import("../apps/web/src/lib/telemetry");
   // --- sanitize privacy ---
   const dirty = {
     browserName: "Chrome",
@@ -119,29 +130,14 @@ async function main() {
   assert(snap.ipHash === session?.ipHash, "snapshot includes hashed IP");
   assert(!String(JSON.stringify(snap)).includes("203.0.113.50"), "snapshot has no raw IP");
 
-  // --- OTP-style link ---
-  const phoneHash = createHash("sha256")
-    .update("validate-phone-hash")
-    .digest("hex");
-  await linkVisitorToPhone({
-    visitorId,
-    phoneHash,
-    anonId: "jn-validate",
+  // Existing linked history remains intact. A new visit must never inherit it.
+  await prisma.visitSession.update({
+    where: { id: result.sessionId }, data: { phoneHash: "historic", anonId: "jn-validate" },
   });
-
-  const link = await prisma.visitorPhoneLink.findUnique({
-    where: {
-      visitorId_phoneHash: { visitorId, phoneHash },
-    },
-  });
-  assert(Boolean(link), "VisitorPhoneLink created");
-  assert(link?.anonId === "jn-validate", "link stores anonId");
-
-  const linked = await prisma.visitSession.findUnique({
-    where: { id: result.sessionId },
-  });
-  assert(linked?.phoneHash === phoneHash, "session phoneHash linked after OTP");
-  assert(linked?.anonId === "jn-validate", "session anonId linked");
+  const fresh = await upsertVisitSession({ req: fakeReq, visitorId, sessionId: result.sessionId, client: {} });
+  assert(fresh.sessionId !== result.sessionId, "legacy account session cannot resume");
+  const next = await prisma.visitSession.findUnique({ where: { id: fresh.sessionId } });
+  assert(next?.phoneHash === null && next.anonId === null, "new visits never inherit identity");
 
   // --- product interactions ---
   const {
@@ -155,9 +151,10 @@ async function main() {
     "unknown interaction names rejected",
   );
   const dirtyProps = sanitizeInteractionProps(
-    { q: "roads", phone: "+91", otp: "123456", nested: { token: "x", ok: 1 } },
+    { q: "roads", phone: "+91", otp: "123456", nested: { token: "x", anonId: "test-private", voterKey: "test-private", ok: 1 } },
     4000,
   );
+  assert(!dirtyProps?.includes("test-private"), "nested identity keys dropped");
   assert(Boolean(dirtyProps), "interaction props serialize");
   assert(!dirtyProps!.includes("phone"), "interaction props drop phone");
   assert(!dirtyProps!.includes("otp"), "interaction props drop otp");
@@ -165,7 +162,7 @@ async function main() {
   const ix = await recordInteraction({
     name: "search.query",
     visitorId,
-    anonId: "jn-validate",
+    anonId: "jn-validate", sessionId: result.sessionId,
     path: "/unreleased",
     props: { q: "water", source: "validate" },
   });
@@ -176,24 +173,16 @@ async function main() {
   assert(ixRow?.name === "search.query", "interaction name stored");
   assert(!ixRow?.propsJson?.includes("phone"), "stored props stay clean");
 
-  // cleanup test rows
-  await prisma.interactionEvent.deleteMany({ where: { visitorId } });
-  await prisma.visitEvent.deleteMany({ where: { visitorId } });
-  await prisma.visitSession.deleteMany({ where: { visitorId } });
-  await prisma.visitorPhoneLink.deleteMany({ where: { visitorId } });
+  assert(ixRow?.anonId === null && ixRow.sessionId === null, "no account or linked session in events");
+  assert(await prisma.visitorPhoneLink.count() === 0, "no new visitor links");
 
   if (failed) {
-    console.error(`\n${failed} check(s) failed`);
-    process.exit(1);
+    throw new Error("Telemetry assertions failed");
   }
   console.log("\nAll telemetry validation checks passed.");
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+main().catch(e => {
+  console.error(e);
+  process.exitCode = 1;
+});

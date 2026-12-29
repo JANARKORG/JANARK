@@ -1,3 +1,5 @@
+import { requireCapability } from "@/lib/capabilities";
+import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
 import { guardFail, liveJson } from "@/lib/http";
@@ -13,6 +15,28 @@ import { resolveSessionFromRequest } from "@/lib/session";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
+
+// Synthetic feed IDs identify SQL records, never Mongo documents. Do not
+// create a second engagement history for a temporary fallback card.
+async function sqliteCardCounts(cardId: string, voterKey: string | null) {
+  const match = /^sqlite:([a-z]+):(.+)$/.exec(cardId);
+  if (!match) return null;
+  const [, kind, id] = match;
+  if (kind === "share") {
+    const share = await prisma.communityShare.findUnique({
+      where: { id }, select: { upvotes: true, downvotes: true, commentCount: true },
+    });
+    return share && { ...share, score: share.upvotes - share.downvotes, myVote: null };
+  }
+  if (kind === "issue") {
+    const issue = await prisma.issue.findUnique({ where: { id }, select: { slug: true } });
+    return issue && getEngageCounts("issue", issue.slug, voterKey);
+  }
+  if (kind !== "report" && kind !== "proposal" && kind !== "demand" &&
+      kind !== "meme" && kind !== "notice") return null;
+  if (!await assertTargetExists(kind, id)) return null;
+  return getEngageCounts(kind, id, voterKey);
+}
 
 /** GET ?targetType=&targetId= → counts + myVote (from session cookie) */
 export async function GET(req: Request) {
@@ -30,6 +54,11 @@ export async function GET(req: Request) {
       );
     }
 
+    if (targetType === "feed" && targetId.startsWith("sqlite:")) {
+      const counts = await sqliteCardCounts(targetId, voterKey);
+      if (!counts) return NextResponse.json({ error: "Not found" }, { status: 404 });
+      return liveJson({ ok: true, ...counts, targetType, targetId, readOnly: true });
+    }
     const exists = await assertTargetExists(targetType, targetId);
     if (!exists) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -48,6 +77,8 @@ export async function GET(req: Request) {
 
 /** POST { targetType, targetId, choice: upvote|downvote } */
 export async function POST(req: Request) {
+  const paused = requireCapability("reactions");
+  if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
     action: "engage-vote",

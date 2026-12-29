@@ -1,5 +1,6 @@
 "use client";
 
+import { AttachmentImage } from "./AttachmentImage";
 import { useState } from "react";
 import type { MediaType } from "@/lib/media";
 import { detectMediaType } from "@/lib/media";
@@ -50,13 +51,7 @@ export function MediaViewer({
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={url}
-      alt={alt}
-      className={`w-full bg-sand object-contain ${maxH} ${className}`}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
+    <AttachmentImage key={url} url={url} alt={alt}
+      className={`w-full bg-sand object-contain ${maxH} ${className}`} />
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/components/AuthModal";
+import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
   CivicCreateShell,
   CreateMore,
@@ -62,9 +62,15 @@ const EMPTY_DRAFT: DraftState = {
 };
 
 export function CreateReportComposer() {
+  const { session, sessionReady } = useHydratedSession();
+  if (!sessionReady) return <DraftSessionCheck />;
+  return <DraftComposer key={session?.anonId ?? "guest"} />;
+}
+
+function DraftComposer() {
   const router = useRouter();
-  const { ensureAuth, session, refreshSession } = useAuth();
-  const { draft, setDraft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =
+  const { ensureAuth, session } = useAuth();
+  const { storageKey, draft, setDraft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =
     useCreateDraft(DRAFT_KEY, EMPTY_DRAFT);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [moreCats, setMoreCats] = useState(false);
@@ -73,12 +79,40 @@ export function CreateReportComposer() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
+  const pendingId = useRef<string | null>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const applied = useRef({ category: "", priority: "", topics: "", place: "" });
 
+  const slot = storageKey + ":pending";
+  const [recovered, setRecovered] = useState<{ reportId: string; removed: boolean } | null>(null);
+  const [checking, setChecking] = useState(true);
+  const active = useRef(true);
+
   useEffect(() => {
-    void refreshSession();
-  }, [refreshSession]);
+    active.current = true;
+    const controller = new AbortController();
+    async function recover() {
+      try {
+        if (!session?.anonId) return;
+        const key = sessionStorage.getItem(slot);
+        if (!key) return;
+        pendingId.current = key;
+        const res = await fetch("/api/reports", {
+          headers: { "Idempotency-Key": key }, cache: "no-store", signal: controller.signal,
+        });
+        if (res.status === 404) return;
+        if (!res.ok) throw new Error();
+        const receipt = await res.json();
+        if (!controller.signal.aborted) setRecovered(receipt);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not check the receipt. A retry will reuse the pending request.");
+      } finally {
+        if (!controller.signal.aborted) setChecking(false);
+      }
+    }
+    void recover();
+    return () => { active.current = false; controller.abort(); };
+  }, [slot, session?.anonId]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -230,7 +264,7 @@ export function CreateReportComposer() {
       return;
     }
     const voterKey = ensureAuth("publish this report");
-    if (!voterKey) return;
+    if (!voterKey || !session?.anonId || checking || saving || recovered) return;
     setSaving(true);
     setError(null);
     const categoryId = draft.categoryId || hints.categoryId || "other";
@@ -242,10 +276,18 @@ export function CreateReportComposer() {
         ? "national"
         : resolved?.locationLevel || "city";
     try {
+      saveDraftNow();
+      try {
+        pendingId.current ??= sessionStorage.getItem(slot);
+      } catch { /* retain the in-memory key */ }
+      pendingId.current ??= crypto.randomUUID();
+      try { sessionStorage.setItem(slot, pendingId.current); } catch { /* private browsing */ }
       const res = await fetch("/api/reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId: pendingId.current,
+          expectedAnonId: session.anonId,
           type: categoryToApiType(categoryId),
           title,
           body:
@@ -268,6 +310,11 @@ export function CreateReportComposer() {
         }),
       });
       const data = await res.json();
+      if (!active.current) return;
+      if (res.ok) {
+        pendingId.current = null;
+        try { sessionStorage.removeItem(slot); } catch { /* private browsing */ }
+      }
       if (!res.ok) {
         setError(data.error ?? "Could not publish");
         return;
@@ -275,7 +322,7 @@ export function CreateReportComposer() {
       clearDraft();
       router.push(portalHref(`/reports/${data.report.id}`));
     } catch {
-      setError("Network error");
+      setError("Response lost. Reload to check the receipt or retry with the same request ID.");
     } finally {
       setSaving(false);
     }
@@ -306,8 +353,21 @@ export function CreateReportComposer() {
       onSaveDraft={saveDraftNow}
       publishLabel="Publish report"
       publishing={saving}
-      canPublish={acceptedTerms && Boolean(draft.title.trim())}
+      canPublish={!checking && !recovered && acceptedTerms && Boolean(draft.title.trim())}
     >
+      {recovered && (
+        <div role="status" className="mb-4 rounded-lg border border-line p-4">
+          <p>{recovered.removed ? "Your previous report was accepted and later removed." :
+            "Your previous report was published. Your draft is still available below."}</p>
+          {!recovered.removed && <button type="button" className="mr-4 underline"
+            onClick={() => router.push(portalHref("/reports/" + recovered.reportId))}>View report</button>}
+          <button type="button" className="underline" onClick={() => {
+            try { sessionStorage.removeItem(slot); } catch { /* private mode */ }
+            pendingId.current = null;
+            setRecovered(null);
+          }}>Use draft for a separate report</button>
+        </div>
+      )}
       <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted">
         <IconUser className="h-4 w-4" />
         <span>

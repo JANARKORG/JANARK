@@ -16,6 +16,7 @@ struct CreateScreen: View {
     @State private var ask = ""
     @State private var caption = ""
     @State private var category = ISSUE_CATEGORIES.first ?? "Education"
+    @State private var reportRequestId = UUID().uuidString
     @State private var reportType = "problem"
     @State private var locationLevel = "city"
     @State private var city = ""
@@ -259,6 +260,7 @@ struct CreateScreen: View {
                 fields: [
                     "title": title,
                     "body": bodyText.isEmpty ? title : bodyText,
+                    "requestId": reportRequestId,
                     "type": reportType,
                     "locationLevel": locationLevel,
                     "village": village,
@@ -385,6 +387,7 @@ struct CreateScreen: View {
         busy = false
         switch result {
         case .ok(let value):
+            reportRequestId = UUID().uuidString
             let dest = resolveCreatedDestination(value) ?? Routes.home
             onNavigate(dest)
         case .err(let message, let unauthorized, _):

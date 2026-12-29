@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import {
   Fraunces,
   Literata,
+  Manrope,
   Nunito_Sans,
   Outfit,
   Source_Sans_3,
@@ -23,6 +24,8 @@ import { sys, templates } from "@/lib/config";
 import { AD_CONFIG } from "@/config/ads";
 import { DEFAULT_THEME_ID, THEME_STORAGE_KEY } from "@/lib/themes";
 import "./globals.css";
+
+const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"], weight: "800" });
 
 const fraunces = Fraunces({
   variable: "--font-fraunces",
@@ -69,9 +72,8 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
-      { url: paths.brandFavicon, type: "image/png", sizes: "192x192" },
+      { url: paths.brandFavicon, type: "image/png", sizes: "64x64" },
     ],
-    apple: [{ url: paths.brandFavicon, sizes: "180x180" }],
   },
   openGraph: {
     title: brand.name,
@@ -124,7 +126,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme={DEFAULT_THEME_ID}
-      className={`${fraunces.variable} ${literata.variable} ${sourceSans.variable} ${nunito.variable} ${outfit.variable} h-full antialiased`}
+      className={`${fraunces.variable} ${literata.variable} ${sourceSans.variable} ${nunito.variable} ${outfit.variable} ${manrope.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

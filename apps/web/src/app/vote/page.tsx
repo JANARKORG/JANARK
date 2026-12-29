@@ -1,7 +1,9 @@
 "use client";
 
+import { usePublicList } from "@/components/usePublicList";
+import { useBrowseFilter } from "@/components/useBrowseFilter";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense } from "react";
 import { NonBindingLabel } from "@/components/Ui";
 import {
   FeedAdBreak,
@@ -26,39 +28,16 @@ const VOTE_TYPE_LABEL: Record<string, string> = {
 };
 
 export default function VotesPage() {
-  const [proposals, setProposals] = useState<Proposal[]>([]);
-  const [q, setQ] = useState("");
-  const [voteType, setVoteType] = useState("");
-  const [loading, setLoading] = useState(true);
+  return <Suspense fallback={<p role="status">Loading…</p>}><Browse /></Suspense>;
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/proposals", { cache: "no-store" });
-      const data = await res.json();
-      let list = (data.proposals ?? []) as Proposal[];
-      const needle = q.trim().toLowerCase();
-      if (needle) {
-        list = list.filter(
-          (p) =>
-            p.title.toLowerCase().includes(needle) ||
-            p.description.toLowerCase().includes(needle),
-        );
-      }
-      if (voteType) {
-        list = list.filter((p) => p.voteType === voteType);
-      }
-      setProposals(list);
-    } catch {
-      setProposals([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [q, voteType]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+function Browse() {
+  const [q, setQ] = useBrowseFilter("q");
+  const [voteType, setVoteType] = useBrowseFilter("voteType", ["preference", "checklist", "likert"]);
+  const { items, load, loading, failure } = usePublicList<Proposal>("/api/proposals", "proposals");
+  const needle = q.trim().toLowerCase();
+  const proposals = items.filter(p => (!voteType || p.voteType === voteType) &&
+    (!needle || p.title.toLowerCase().includes(needle) || p.description.toLowerCase().includes(needle)));
 
   const adBreaks = useFeedAdBreakIndexes(
     proposals.length,
@@ -79,16 +58,19 @@ export default function VotesPage() {
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <select
-          value={voteType}
-          onChange={(e) => setVoteType(e.target.value)}
-          className="border border-line bg-white px-3 py-2 text-sm"
-        >
-          <option value="">All formats</option>
-          <option value="preference">Choice</option>
-          <option value="checklist">Select all</option>
-          <option value="likert">Rating</option>
-        </select>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Vote format
+          <select aria-label="Vote format"
+            value={voteType}
+            onChange={(e) => setVoteType(e.target.value)}
+            className="border border-line bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All formats</option>
+            <option value="preference">Choice</option>
+            <option value="checklist">Select all</option>
+            <option value="likert">Rating</option>
+          </select>
+        </label>
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -105,18 +87,26 @@ export default function VotesPage() {
       </div>
 
       <div className="mt-10 divide-y divide-line border-y border-line">
+        {failure}
         {loading && <p className="py-8 text-sm text-muted">Loading votes…</p>}
-        {!loading && proposals.length === 0 && (
-          <p className="py-8 text-sm text-muted">
-            No open votes yet.{" "}
-            <Link
-              href={portalHref("/vote/new")}
-              className="text-link hover:underline"
-            >
-              Create the first one
-            </Link>
-            .
-          </p>
+        {!failure && !loading && proposals.length === 0 && (
+          (q.trim() || voteType) ? (
+            <p className="py-8 text-sm text-muted">
+              No matches for these filters.{" "}
+              <button type="button" className="underline" onClick={() => { setQ(""); setVoteType(""); }}>Clear search</button>
+            </p>
+          ) : (
+            <p className="py-8 text-sm text-muted">
+              No open votes yet.{" "}
+              <Link
+                href={portalHref("/vote/new")}
+                className="text-link hover:underline"
+              >
+                Create the first one
+              </Link>
+              .
+            </p>
+          )
         )}
         {proposals.map((p, index) => (
           <div key={p.id}>

@@ -350,48 +350,12 @@ export function sanitizeEventData(
   return out;
 }
 
-export async function linkVisitorToPhone(opts: {
-  visitorId: string;
-  phoneHash: string;
-  anonId?: string | null;
-}) {
-  if (!isValidVisitorId(opts.visitorId)) return;
-
-  await prisma.visitorPhoneLink.upsert({
-    where: {
-      visitorId_phoneHash: {
-        visitorId: opts.visitorId,
-        phoneHash: opts.phoneHash,
-      },
-    },
-    create: {
-      visitorId: opts.visitorId,
-      phoneHash: opts.phoneHash,
-      anonId: opts.anonId ?? undefined,
-    },
-    update: {
-      anonId: opts.anonId ?? undefined,
-      linkedAt: new Date(),
-    },
-  });
-
-  await prisma.visitSession.updateMany({
-    where: { visitorId: opts.visitorId },
-    data: {
-      phoneHash: opts.phoneHash,
-      anonId: opts.anonId ?? undefined,
-    },
-  });
-}
-
 export async function upsertVisitSession(opts: {
   req: Request;
   visitorId: string;
   sessionId?: string | null;
   client: Record<string, unknown>;
   events?: Array<{ kind: string; path?: string; data?: unknown }>;
-  phoneHash?: string | null;
-  anonId?: string | null;
 }) {
   const { req, visitorId } = opts;
   const ip = clientIpFromRequest(req);
@@ -421,7 +385,7 @@ export async function upsertVisitSession(opts: {
   let session =
     opts.sessionId
       ? await prisma.visitSession.findFirst({
-          where: { id: opts.sessionId, visitorId },
+          where: { id: opts.sessionId, visitorId, phoneHash: null, anonId: null, endedAt: null },
         })
       : null;
 
@@ -431,15 +395,13 @@ export async function upsertVisitSession(opts: {
     session = await prisma.visitSession.findFirst({
       where: {
         visitorId,
+        phoneHash: null, anonId: null,
         endedAt: null,
         lastSeenAt: { gte: since },
       },
       orderBy: { lastSeenAt: "desc" },
     });
   }
-
-  const phoneHash = opts.phoneHash ?? session?.phoneHash ?? null;
-  const anonId = opts.anonId ?? session?.anonId ?? null;
 
   if (!session) {
     session = await prisma.visitSession.create({
@@ -463,8 +425,6 @@ export async function upsertVisitSession(opts: {
         isReturning,
         pageViews,
         snapshotJson: JSON.stringify(snapshot),
-        phoneHash: phoneHash ?? undefined,
-        anonId: anonId ?? undefined,
       },
     });
   } else {
@@ -488,8 +448,6 @@ export async function upsertVisitSession(opts: {
         isReturning: isReturning || session.isReturning,
         pageViews: Math.max(session.pageViews, pageViews),
         snapshotJson: JSON.stringify(snapshot),
-        phoneHash: phoneHash ?? undefined,
-        anonId: anonId ?? undefined,
         lastSeenAt: new Date(),
       },
     });
