@@ -278,7 +278,7 @@ function PetitionSigner({
           type="button"
           disabled={busy || signed}
           onClick={startSign}
-          className={`min-h-11 px-5 py-2.5 text-sm font-semibold transition ${
+          className={`min-h-11 rounded-full px-5 py-2.5 text-sm font-semibold transition ${
             signed
               ? "border border-line bg-sand/40 text-navy/70"
               : "bg-amber text-on-amber hover:bg-amber-bright"

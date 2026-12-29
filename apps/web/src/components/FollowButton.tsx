@@ -74,7 +74,7 @@ export function FollowButton({
   if (isSelf) {
     return (
       <span
-        className={`inline-flex min-h-11 items-center px-4 text-sm text-muted ${className}`}
+        className={`inline-flex items-center text-xs font-semibold text-muted ${className}`}
       >
         Your profile
       </span>
@@ -82,14 +82,15 @@ export function FollowButton({
   }
 
   return (
-    <div className={className}>
+    <div className={`max-sm:w-full ${className}`}>
       <button
         type="button"
+        aria-pressed={following}
         disabled={busy}
         onClick={() => void toggle()}
         onMouseEnter={() => following && setHoverUnfollow(true)}
         onMouseLeave={() => setHoverUnfollow(false)}
-        className={`min-h-11 min-w-[7.5rem] px-5 py-2.5 text-sm font-semibold transition disabled:opacity-60 ${
+        className={`min-h-10 min-w-[7rem] max-sm:w-full rounded-full px-5 py-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-navy motion-safe:active:scale-95 text-sm font-semibold transition disabled:opacity-60 ${
           following
             ? hoverUnfollow
               ? "border border-danger bg-white text-danger"
@@ -105,7 +106,7 @@ export function FollowButton({
               : "Following"
             : "Follow"}
       </button>
-      {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-xs text-danger">{error}</p> : null}
     </div>
   );
 }

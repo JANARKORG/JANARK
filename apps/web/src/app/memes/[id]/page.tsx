@@ -1,5 +1,6 @@
 "use client";
 
+import { PostDetail } from "@/components/PostDetail";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -51,16 +52,8 @@ export default function MemeDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-      <Link
-        href={portalHref("/")}
-        className="text-sm text-muted hover:text-link"
-      >
-        ← Home
-      </Link>
-      <div className="mt-6">
-        <MemeCard meme={meme} />
-      </div>
+    <PostDetail category="Meme">
+      <MemeCard meme={meme} detail />
       {meme.sourceUrl && (
         <p className="mt-4 text-sm text-muted">
           Source:{" "}
@@ -74,7 +67,7 @@ export default function MemeDetailPage() {
           </a>
         </p>
       )}
-      <AdSlot placement="post-bottom" />
-    </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
+    </PostDetail>
   );
 }

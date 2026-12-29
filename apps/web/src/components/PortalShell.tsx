@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/components/AuthModal";
 import { BrandLogo } from "@/components/BrandLogo";
 import { IconMenu, IconX } from "@/components/Icons";
+import { DiscoveryTarget } from "./FeedDiscovery";
 import { PortalRightPanel } from "@/components/PortalRightPanel";
 import { PortalHeaderSearch } from "@/components/PortalHeaderSearch";
 import { WhoToFollow } from "@/components/WhoToFollow";
@@ -34,10 +35,10 @@ function NavLink({
   active: boolean;
   onNavigate?: () => void;
 }) {
-  const className = `group flex items-center gap-3 rounded-lg px-3 py-2 text-[15px] font-medium transition duration-150 ${
+  const className = `group flex items-center gap-3 rounded-r-md border-l-[3px] px-3 py-2 text-sm font-medium transition duration-150 ${
     active
-      ? "bg-sand text-navy"
-      : "text-navy/75 hover:bg-sand/60 hover:text-navy"
+      ? "border-amber bg-navy/8 font-semibold text-navy"
+      : "border-transparent text-navy/85 hover:bg-navy/5 hover:text-navy"
   } ${item.soon ? "opacity-70" : ""}`;
 
   const inner = (
@@ -81,10 +82,13 @@ function NavLink({
  */
 export function PortalShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const profileId = pathname.match(/\/u\/(jn-[a-z0-9]+)\/?$/i)?.[1]?.toLowerCase();
+  const detailRails = !!profileId || /\/(?:share|reports|issues|petitions|demands|vote|notice|memes|p)\/(?!new\/?$)[^/]+\/?$/.test(pathname);
   const searchParams = useSearchParams();
   const search = searchParams.toString();
   const router = useRouter();
   const { session, refreshSession, openLogin } = useAuth();
+  const [discovery, setDiscovery] = useState<HTMLDivElement | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const layout = sys.portal();
   const portalRules = rules.portal();
@@ -158,21 +162,27 @@ export function PortalShell({ children }: { children: ReactNode }) {
 
   const sidebarNav = (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-3">
-        <nav aria-label={copy.navAriaLabel} className="flex flex-col gap-0.5">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.id}
-              item={item}
-              active={navIsActive(pathname, item, search)}
-              onNavigate={() => setDrawerOpen(false)}
-            />
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pt-2">
+        <nav aria-label={copy.navAriaLabel} className={detailRails ? "flex flex-col [&>div>a]:py-1.5 [&>div>span]:py-1.5" : "flex flex-col gap-0.5"}>
+          {navItems.map((item, index) => (
+            <div key={item.id}>
+              {item.id !== "home" && (navItems[index - 1]?.id === "home" || item.group !== navItems[index - 1]?.group) && (
+                <p className="mb-0.5 mt-2 px-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  {{ discover: "Explore", act: "Participate", you: "Your space" }[item.group]}
+                </p>
+              )}
+              <NavLink
+                item={item}
+                active={navIsActive(pathname, item, search)}
+                onNavigate={() => setDrawerOpen(false)}
+              />
+            </div>
           ))}
         </nav>
-        <WhoToFollow onNavigate={() => setDrawerOpen(false)} />
+        <WhoToFollow compact={detailRails} onNavigate={() => setDrawerOpen(false)} />
       </div>
 
-      <div className="shrink-0 border-t border-line/80 px-3 py-3">
+      <div className="shrink-0 border-t border-line/80 px-2 py-2">
         {!mounted ? (
           <p className="text-[11px] leading-relaxed text-muted" aria-hidden>
             {copy.loginHint}
@@ -186,7 +196,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             {copy.loginHint}
           </p>
         )}
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+        <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs">
           <Link
             href={sys.paths().landingHome}
             onClick={() => setDrawerOpen(false)}
@@ -370,7 +380,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         {!hideLeftRail ? (
           <aside
             className="hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-line bg-cream/80 px-2 py-2 xl:flex"
-            style={{ width: layout.leftRailWidthPx }}
+            style={{ width: detailRails ? Math.min(268, layout.leftRailWidthPx) : layout.leftRailWidthPx }}
             aria-label={copy.siteNavAriaLabel}
           >
             {sidebarNav}
@@ -385,11 +395,11 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 : "pb-[calc(7.25rem+env(safe-area-inset-bottom,0px))] xl:pb-0"
             }`}
           >
-            {children}
+            <DiscoveryTarget.Provider value={discovery}>{children}</DiscoveryTarget.Provider>
           </main>
         </div>
 
-        {!hideRightRail ? <PortalRightPanel /> : null}
+        {!hideRightRail ? <PortalRightPanel detailRails={detailRails} discoveryRef={setDiscovery} /> : null}
       </div>
 
       {!hideMobileTabs ? (

@@ -123,7 +123,7 @@ export function CreateActionMenu() {
   return (
     <div
       ref={rootRef}
-      className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] right-[max(0.75rem,env(safe-area-inset-right))] z-[90] flex max-h-[calc(100dvh-5.5rem)] flex-col items-end lg:bottom-[max(1.25rem,env(safe-area-inset-bottom))] lg:max-h-[calc(100dvh-2rem)]"
+      className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] right-[max(0.75rem,env(safe-area-inset-right))] z-[90] flex max-h-[calc(100dvh-5.5rem)] flex-col items-end xl:bottom-[max(1.25rem,env(safe-area-inset-bottom))] xl:max-h-[calc(100dvh-2rem)]"
     >
       <input
         ref={fileRef}
@@ -151,7 +151,7 @@ export function CreateActionMenu() {
         <div
           id={menuId}
           role="menu"
-          className="mb-2 max-h-[min(22rem,calc(100dvh-9rem))] min-w-[min(15.5rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-white py-2 text-navy shadow-xl"
+          className="mb-2 max-h-[min(22rem,calc(100dvh-9rem))] min-w-[min(15.5rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-line bg-white py-3 text-navy shadow-md"
         >
           <p className="px-4 pb-1 pt-1 text-[11px] font-medium uppercase tracking-[0.08em] text-link">
             Quick
@@ -208,9 +208,10 @@ export function CreateActionMenu() {
         title="Create"
         onClick={() => setOpen((v) => !v)}
         disabled={uploading}
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber text-2xl font-semibold leading-none text-on-amber shadow-lg transition hover:bg-amber-bright disabled:opacity-70"
+        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber text-2xl font-semibold leading-none text-on-amber shadow-sm transition hover:bg-amber-bright motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-navy ${pathname.includes("/u/") && !open ? "xl:w-auto xl:gap-2 xl:px-5" : ""}`}
       >
         <span aria-hidden>{open ? "×" : "+"}</span>
+        {pathname.includes("/u/") && !open && <span className="hidden text-sm xl:inline">Create</span>}
       </button>
     </div>
   );

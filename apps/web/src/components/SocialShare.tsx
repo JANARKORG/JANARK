@@ -213,10 +213,12 @@ export function SocialShare({
 
 /** Share control for engage bars — icon button + destination menu */
 export function ShareMenuButton({
+  showLabel,
   path,
   title,
   text,
 }: {
+  showLabel?: boolean;
   path: string;
   title?: string;
   text?: string;
@@ -255,9 +257,10 @@ export function ShareMenuButton({
         aria-expanded={open}
         aria-label="Share"
         title="Share"
-        className={iconBtnClass(open)}
+        className={`${iconBtnClass(open)} ${showLabel ? "min-h-10 min-w-10 gap-1.5 rounded-full hover:bg-navy/5 sm:px-3" : ""}`}
       >
         <IconShare />
+        {showLabel && <span className="hidden text-xs font-medium sm:inline">Share</span>}
       </button>
       {open ? (
         <div style={{ left: offset }} className="absolute bottom-full z-30 mb-1 sm:bottom-auto sm:top-full sm:mb-0 sm:mt-1">

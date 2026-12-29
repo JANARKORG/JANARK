@@ -1,14 +1,16 @@
 "use client";
 
+import { createPortal } from "react-dom";
+import { DiscoveryTarget } from "./FeedDiscovery";
 import { ProfileHighlight } from "./ProfileHighlight";
 import { Avatar, ProfileAvatar } from "./ProfileAvatar";
 
 import { useAuth } from "@/components/AuthModal";
-import { AuthorLink } from "@/components/AuthorLink";
+import { AuthorLink } from "./AuthorLink";
 import { FollowButton } from "@/components/FollowButton";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { portalHref } from "@/lib/paths";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 type LinkedPost = { id: string; title: string; href: string; createdAt: string };
@@ -148,6 +150,9 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
   const [people, setPeople] = useState<Array<{ anonId: string; avatarId?: string; label: string }>>(
     [],
   );
+  const peopleRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => peopleRequest.current?.abort(), []);
+  const [peopleFailed, setPeopleFailed] = useState(false);
   const [peopleLoading, setPeopleLoading] = useState(false);
   const [followers, setFollowers] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
@@ -189,24 +194,31 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
 
   const openPeople = useCallback(
     async (list: "followers" | "following") => {
+      peopleRequest.current?.abort();
+      const controller = new AbortController();
+      peopleRequest.current = controller;
+      setPeopleFailed(false);
       setPeopleList(list);
       setPeopleLoading(true);
       try {
         const res = await fetch(
           `/api/follow?anonId=${encodeURIComponent(anonId)}&list=${list}`,
-          { cache: "no-store", credentials: "same-origin" },
+          { cache: "no-store", credentials: "same-origin", signal: controller.signal },
         );
         const json = await res.json().catch(() => null);
-        if (res.ok && json) {
-          setPeople(json.people ?? []);
-          setFollowers(Number(json.followers ?? followers));
-          setFollowingCount(Number(json.followingCount ?? followingCount));
+        if (!res.ok || !Array.isArray(json?.people)) throw new Error();
+        if (!controller.signal.aborted) {
+          setPeople(json.people);
+          if (typeof json.followers === "number") setFollowers(json.followers);
+          if (typeof json.followingCount === "number") setFollowingCount(json.followingCount);
         }
+      } catch {
+        if (!controller.signal.aborted) setPeopleFailed(true);
       } finally {
-        setPeopleLoading(false);
+        if (!controller.signal.aborted) setPeopleLoading(false);
       }
     },
-    [anonId, followers, followingCount],
+    [anonId],
   );
 
   if (loading) {
@@ -226,18 +238,22 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
     );
   }
 
-  const { profile, counts, posts, reactions, follow } = data;
+  const { profile, counts, follow } = data;
   const isSelf = Boolean(follow?.isSelf);
 
   return (
-    <div className="space-y-8">
-      <header className="border-b border-line pb-8">
-        <p className="text-xs uppercase tracking-[0.2em] text-muted">
-          Anonymous profile
-        </p>
+    <div className="text-navy">
+      <TakePart posts={data.posts} />
+      <header>
         <ProfileAvatar profile={profile} editable={isSelf && !!profile.canEditAvatar}>
-          <div className="min-w-0 flex-[1_0_min(100%,180px)]">
-            <h1 className="break-all font-mono text-sm font-bold text-link">{profile.anonId}</h1>
+          <div className="min-w-0 flex-[1_0_min(100%,160px)]">
+            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-link">
+              <span aria-hidden className="h-px w-5 bg-amber" />Anonymous profile
+            </p>
+            <h1 className="mt-1 font-display text-xl font-bold leading-tight tracking-tight sm:text-3xl [overflow-wrap:anywhere]">
+              <AuthorLink anonId={profile.anonId} label={profile.anonId} className="hover:underline" />
+            </h1>
+            <p className="mt-1 text-xs text-muted">Member since <time dateTime={profile.memberSince}>{fmt(profile.memberSince)}</time></p>
             <ProfileHighlight anonId={profile.anonId} initial={profile.highlight}
               editable={isSelf && !!profile.canEditAvatar} />
             {prefs.showOnlineHint && isSelf ? (
@@ -258,50 +274,34 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
             }}
           />
         </ProfileAvatar>
-        <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted">
-          This public ID keeps your phone number private. Any highlight you choose is public.
+        <p className="mb-4 mt-2 text-xs leading-relaxed text-muted">
+          Phone numbers stay private. Profile IDs and highlights are public.
         </p>
-        <div className="mt-6 flex flex-wrap gap-6 text-sm">
-          <div>
-            <p className="font-display text-2xl text-navy">{counts.posts}</p>
-            <p className="text-xs uppercase tracking-wider text-muted">Posts</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void openPeople("followers")}
-            className="text-left transition hover:opacity-80"
-          >
-            <p className="font-display text-2xl text-navy">{followers}</p>
-            <p className="text-xs uppercase tracking-wider text-muted">
-              Followers
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => void openPeople("following")}
-            className="text-left transition hover:opacity-80"
-          >
-            <p className="font-display text-2xl text-navy">{followingCount}</p>
-            <p className="text-xs uppercase tracking-wider text-muted">
-              Following
-            </p>
-          </button>
-          <div>
-            <p className="font-display text-2xl text-navy">{counts.reactions}</p>
-            <p className="text-xs uppercase tracking-wider text-muted">
-              Reactions
-            </p>
-          </div>
-          <div>
-            <p className="text-sm text-navy">{fmt(String(profile.memberSince))}</p>
-            <p className="text-xs uppercase tracking-wider text-muted">
-              Member since
-            </p>
-          </div>
+        <div className="grid grid-cols-4 divide-x divide-line border-y border-line bg-cream py-2">
+          {([
+            ["posts", "Posts", counts.posts],
+            ["followers", "Followers", followers],
+            ["following", "Following", followingCount],
+            ["reactions", "Reactions", counts.reactions],
+          ] as const).map(([id, label, value]) => (
+            <button key={id} type="button"
+              aria-expanded={id === "followers" || id === "following" ? peopleList === id : undefined}
+              onClick={() => {
+                if (id === "posts" || id === "reactions") {
+                  setPeopleList(null);
+                  setTab(id);
+                } else if (peopleList === id) setPeopleList(null);
+                else void openPeople(id);
+              }}
+              className="min-w-0 py-1 text-center transition-colors hover:bg-amber/10 focus-visible:outline-2 aria-expanded:bg-amber/15">
+              <span className="block font-display text-xl font-semibold tabular-nums sm:text-2xl [overflow-wrap:anywhere]">{value.toLocaleString("en-IN")}</span>
+              <span className="block text-[11px] font-medium text-muted sm:text-xs [overflow-wrap:anywhere]">{label}</span>
+            </button>
+          ))}
         </div>
 
         {peopleList ? (
-          <div className="mt-6 border border-line bg-white p-4">
+          <div className="border-b border-line px-2 py-4">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-navy">
                 {peopleList === "followers" ? "Followers" : "Following"}
@@ -316,12 +316,14 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
             </div>
             {peopleLoading ? (
               <p className="mt-4 text-sm text-muted">Loading…</p>
+            ) : peopleFailed ? (
+              <p role="alert" className="mt-3 text-sm">Couldn’t load this list. <button type="button" className="text-link underline" onClick={() => void openPeople(peopleList)}>Retry</button></p>
             ) : people.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
-                No one here yet.
+                {peopleList === "followers" ? "No followers yet." : "This profile isn’t following anyone yet."}
               </p>
             ) : (
-              <ul className="mt-3 divide-y divide-line">
+              <ul className="mt-3 max-h-72 divide-y divide-line overflow-y-auto">
                 {people.map((p) => (
                   <li key={p.anonId}>
                     <Link
@@ -348,247 +350,166 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
         ) : null}
       </header>
 
-      <div className="flex gap-2 border-b border-line">
-        {(
-          [
-            ["posts", "Posts"],
-            ["reactions", "Reactions"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
+      <div role="tablist" aria-label="Profile activity" className="mt-3 flex gap-6 border-b border-line">
+        {(["posts", "reactions"] as const).map(id => (
+          <button type="button" key={id} id={`profile-${id}`} role="tab"
+            aria-selected={tab === id} aria-controls="profile-activity" tabIndex={tab === id ? 0 : -1}
             onClick={() => setTab(id)}
-            className={`px-4 py-2 text-sm ${
-              tab === id
-                ? "border-b-2 border-amber font-medium text-navy"
-                : "text-muted hover:text-navy"
-            }`}
-          >
-            {label}
+            onKeyDown={event => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "posts" : event.key === "End" ? "reactions" :
+                id === "posts" ? "reactions" : "posts";
+              setTab(next);
+              document.getElementById("profile-" + next)?.focus();
+            }}
+            className="border-b-[3px] border-transparent px-1 py-3 text-sm font-semibold text-muted transition-colors hover:text-navy aria-selected:border-amber aria-selected:text-navy">
+            {id === "posts" ? "Posts" : "Reactions"}
           </button>
         ))}
       </div>
-
-      {tab === "posts" && (
-        <div className="space-y-10">
-          <Section title="Memes" empty="No memes posted yet.">
-            {posts.memes.map((m) => (
-              <Link
-                key={m.id}
-                href={portalHref(m.href)}
-                className="flex gap-4 border-b border-line py-4 hover:bg-sand/30"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={m.imageUrl}
-                  alt=""
-                  className="h-16 w-16 object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-navy">{m.title}</p>
-                  <p className="text-xs text-muted">
-                    ↑ {m.upvotes} · ↓ {m.downvotes} · {fmt(String(m.createdAt))}
-                  </p>
-                  {m.tags.length > 0 && (
-                    <p className="mt-1 text-xs text-link">
-                      {m.tags.map((t) => `#${t}`).join(" ")}
-                    </p>
-                  )}
-                </div>
-              </Link>
-            ))}
-          </Section>
-
-          {(["standalone", "issues", "proposals"] as const).map(kind => posts[kind]?.length > 0 && (
-            <Section key={kind} title={kind === "standalone" ? "Feed posts" : kind === "issues" ? "Issues" : "Proposals"} empty="">
-              {posts[kind].map(post => (
-                <Row key={post.id} href={post.href} title={post.title} meta={fmt(post.createdAt)} />
-              ))}
-            </Section>
-          ))}
-          <Section title="Community shares" empty="No community shares yet.">
-            {(posts.shares ?? []).map((s) => (
-              <Row key={s.id} href={s.href} title={s.title} meta={fmt(s.createdAt)} />
-            ))}
-          </Section>
-
-          <Section title="Reports" empty="No reports posted yet.">
-            {posts.reports.map((r) => (
-              <Row
-                key={r.id}
-                href={r.href}
-                title={`[${r.type}] ${r.title}`}
-                meta={`↑ ${r.upvotes} · ${fmt(String(r.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          <Section title="Petitions" empty="No petitions raised yet.">
-            {posts.demands.map((d) => (
-              <Row
-                key={d.id}
-                href={d.href}
-                title={d.title}
-                meta={`${d.supportCount} supporters · ${fmt(String(d.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          <Section title="Notices" empty="No notices raised yet.">
-            {posts.notices.map((n) => (
-              <Row
-                key={n.id}
-                href={n.href}
-                title={n.title}
-                meta={`${n.target} · ${n.signatures} signatures · ${fmt(String(n.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          {data.discussionsUnavailable && (
-            <p className="text-sm text-muted" role="status">
-              Some discussions and feed posts may be missing from this profile and its totals.{" "}
-              <button type="button" onClick={retry} className="text-link underline">Retry</button>
-            </p>
-          )}
-          <Section title="Discussions" empty={data.discussionsUnavailable ? "No saved discussions available." : "No discussions yet."}>
-            {posts.discussions.map((d) => (
-              <Row
-                key={d.id}
-                href={d.href}
-                title={d.body.slice(0, 120)}
-                meta={`${d.kind} · ${fmt(String(d.createdAt))}`}
-              />
-            ))}
-          </Section>
-        </div>
+      {data.discussionsUnavailable && (
+        <p className="mt-3 bg-cream p-3 text-sm text-muted" role="status">
+          Some discussions and feed posts may be missing from this profile and its totals.{" "}
+          <button type="button" onClick={retry} className="text-link underline">Retry</button>
+        </p>
       )}
+      <section id="profile-activity" role="tabpanel" tabIndex={0} aria-labelledby={`profile-${tab}`}>
+        <Timeline data={data} tab={tab} />
+      </section>
 
-      {tab === "reactions" && (
-        <div className="space-y-10">
-          <Section title="Meme votes" empty="No meme votes yet.">
-            {reactions.memeVotes.map((v) => (
-              <Row
-                key={v.id}
-                href={v.href}
-                title={v.title}
-                meta={`${v.choice} · ${fmt(String(v.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          <Section title="Report reactions" empty="No report reactions yet.">
-            {reactions.reportReactions.map((r) => (
-              <Row
-                key={r.id}
-                href={r.href}
-                title={r.title}
-                meta={`${r.reaction} · ${fmt(String(r.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          <Section title="Report votes" empty="No report votes yet.">
-            {reactions.reportVotes.map((v) => (
-              <Row
-                key={v.id}
-                href={v.href}
-                title={v.title}
-                meta={`${v.choice} · ${fmt(String(v.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          {isSelf && <>
-          <Section title="Petitions signed" empty="No petition signatures yet.">
-            {reactions.demandSupports.map((s) => (
-              <Row
-                key={s.id}
-                href={s.href}
-                title={s.title}
-                meta={`supported · ${fmt(String(s.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          <Section title="Proposal votes" empty="No proposal votes yet.">
-            {reactions.proposalVotes.map((v) => (
-              <Row
-                key={v.id}
-                href={v.href}
-                title={v.title}
-                meta={`voted · ${fmt(String(v.createdAt))}`}
-              />
-            ))}
-          </Section>
-
-          <Section title="Notice signatures" empty="No signatures yet.">
-            {reactions.noticeSignatures.map((s) => (
-              <Row
-                key={s.id}
-                href={s.href}
-                title={s.title}
-                meta={`signed · ${fmt(String(s.createdAt))}`}
-              />
-            ))}
-          </Section>
-          </>}
-        </div>
-      )}
-
-      <p className="text-xs text-muted">
-        Profile of <AuthorLink anonId={profile.anonId} label={profile.label} />
-        . Phone number is never shown.
-      </p>
     </div>
   );
 }
 
-function Section({
-  title,
-  empty,
-  children,
-}: {
-  title: string;
-  empty: string;
-  children: React.ReactNode;
-}) {
-  const items = Array.isArray(children)
-    ? children.filter(Boolean)
-    : [children].filter(Boolean);
-  const count = items.length;
-  return (
-    <section>
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-        {title}
+type Entry = LinkedPost & {
+  category: string;
+  detail?: string | null;
+  metric?: string;
+  imageUrl?: string;
+  tags?: string[];
+  privateActivity?: boolean;
+};
+
+function activity({ posts, reactions, follow }: ProfilePayload, tab: Tab): Entry[] {
+  const entries: Entry[] = tab === "posts" ? [
+    ...(posts.standalone ?? []).map(p => ({ ...p, category: "Feed post" })),
+    ...(posts.shares ?? []).map(p => ({ ...p, category: "Community share" })),
+    ...(posts.issues ?? []).map(p => ({ ...p, category: "Issue" })),
+    ...(posts.proposals ?? []).map(p => ({ ...p, category: "Proposal" })),
+    ...posts.memes.map(p => ({ ...p, category: "Meme", detail: p.caption, metric: `↑ ${p.upvotes} · ↓ ${p.downvotes}` })),
+    ...posts.reports.map(p => ({ ...p, category: "Report", detail: p.type, metric: `↑ ${p.upvotes}` })),
+    ...posts.demands.map(p => ({ ...p, category: "Petition", detail: p.ask, metric: `${p.supportCount} ${p.supportCount === 1 ? "supporter" : "supporters"}` })),
+    ...posts.notices.map(p => ({ ...p, category: "Notice", detail: p.target, metric: `${p.signatures} ${p.signatures === 1 ? "signature" : "signatures"}` })),
+    ...posts.discussions.map(p => ({ ...p, category: "Discussion", title: p.body, detail: p.kind })),
+  ] : [
+    ...reactions.memeVotes.map(p => ({ ...p, category: "Meme vote", metric: p.choice })),
+    ...reactions.reportVotes.map(p => ({ ...p, category: "Report vote", metric: p.choice })),
+    ...reactions.reportReactions.map(p => ({ ...p, category: "Report reaction", metric: p.reaction })),
+    ...(follow?.isSelf ? [
+      ...reactions.demandSupports.map(p => ({ ...p, category: "Petition supported", privateActivity: true })),
+      ...reactions.proposalVotes.map(p => ({ ...p, category: "Proposal voted on", privateActivity: true })),
+      ...reactions.noticeSignatures.map(p => ({ ...p, category: "Notice signed", privateActivity: true })),
+    ] : []),
+  ];
+  return entries.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+function Timeline({ data, tab }: { data: ProfilePayload; tab: Tab }) {
+  const entries = activity(data, tab);
+  if (!entries.length) return (
+    <div className="py-10 text-center">
+      <h2 className="font-display text-xl font-semibold">
+        {tab === "posts" ? (data.discussionsUnavailable ? "No posts available right now" : "No posts yet") :
+          data.follow?.isSelf ? "No reactions yet" : "No public reactions yet"}
       </h2>
-      {count === 0 ? (
-        <p className="mt-3 text-sm text-muted">{empty}</p>
-      ) : (
-        <div className="mt-2 border-t border-line">{children}</div>
-      )}
-    </section>
+      <p className="mt-2 text-sm text-muted">
+        {tab === "posts" ? "Published civic updates will appear here." : "Reactions to reports and memes appear here."}
+      </p>
+      <Link href={portalHref("/")} className="mt-4 inline-block text-sm font-semibold text-link hover:underline">Explore the feed →</Link>
+    </div>
+  );
+  return (
+    <ol className="divide-y divide-line border-b border-line">
+      {entries.map(item => (
+        <li key={item.category + ":" + item.id}>
+          <Link href={portalHref(item.href)} className="group flex items-start gap-3 py-5 sm:gap-5">
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-navy">
+                  <span aria-hidden className={`h-3 w-[3px] rounded-full ${
+                    item.category.startsWith("Report") ? "bg-danger" :
+                    item.category.startsWith("Proposal") ? "bg-success" :
+                    item.category === "Discussion" ? "bg-blue-500" : "bg-amber"
+                  }`} />
+                  {item.category}
+                </span>
+                <time dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString("en-IN")}>{fmt(item.createdAt)}</time>
+                {item.privateActivity && <span>Only you</span>}
+                {item.metric && <span className="font-medium tabular-nums">{item.metric}</span>}
+              </div>
+              <h2 className="mt-1.5 line-clamp-3 font-display text-lg font-semibold leading-snug tracking-tight transition-colors group-hover:text-link sm:text-[1.375rem]">
+                {item.title || item.category}
+              </h2>
+              {item.detail && item.detail !== item.title && (
+                <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted">{item.detail}</p>
+              )}
+              {!!item.tags?.length && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {item.tags.map(tag => <span key={tag} className="rounded bg-navy/5 px-2 py-1 text-xs font-medium">#{tag}</span>)}
+                </div>
+              )}
+            </div>
+            {item.imageUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={item.imageUrl} loading="lazy" alt="" referrerPolicy="no-referrer"
+                className="aspect-[4/3] w-20 shrink-0 rounded-lg bg-navy/5 object-contain sm:w-32" />
+            )}
+          </Link>
+        </li>
+      ))}
+    </ol>
   );
 }
 
-function Row({
-  href,
-  title,
-  meta,
-}: {
-  href: string;
-  title: string;
-  meta: string;
-}) {
-  return (
-    <Link
-      href={portalHref(href)}
-      className="block border-b border-line py-3 hover:bg-sand/30"
-    >
-      <p className="text-sm font-medium text-navy">{title}</p>
-      <p className="mt-0.5 text-xs text-muted">{meta}</p>
-    </Link>
-  );
+/** Public contributions only. The destination determines which actions are open. */
+function TakePart({ posts }: { posts: ProfilePayload["posts"] }) {
+  const target = useContext(DiscoveryTarget);
+  if (!target) return null;
+  const options = [
+    ...posts.demands.map(p => ({ ...p, action: "Read petition", detail: p.ask })),
+    ...(posts.proposals ?? []).map(p => ({ ...p, action: "Review proposal", detail: "" })),
+    ...posts.notices.map(p => ({ ...p, action: "View notice", detail: p.target })),
+    ...posts.discussions.map(p => ({ ...p, title: p.body, action: "View discussion", detail: "" })),
+    ...(posts.issues ?? []).map(p => ({ ...p, action: "Explore issue", detail: "" })),
+    ...posts.reports.map(p => ({ ...p, action: "Read report", detail: "" })),
+  ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const picks = options.filter((item, i) =>
+    options.findIndex(other => other.href === item.href) === i
+  ).slice(0, 3);
+  return createPortal(
+    <section className="mt-5 border-t border-line pt-4 text-navy" aria-labelledby="take-part">
+      <h2 id="take-part" className="font-display text-xl font-semibold">Take part</h2>
+      {picks.length > 0 && (
+        <ul className="divide-y divide-line/70">
+          {picks.map(item => (
+            <li key={item.href}>
+              <Link href={portalHref(item.href)} className="group block py-3 [overflow-wrap:anywhere]">
+                <span className="line-clamp-3 font-display text-base font-semibold leading-snug group-hover:underline">{item.title}</span>
+                {picks.length === 1 && item.detail && item.detail !== item.title && (
+                  <span className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted">{item.detail}</span>
+                )}
+                <span className="mt-2 flex items-center gap-2 text-xs font-semibold text-link">
+                  {item.action} <span aria-hidden className="transition-transform motion-safe:group-hover:translate-x-1">→</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Link className="rounded-full bg-cream px-3 py-2 text-xs font-medium ring-1 ring-line hover:ring-amber" href={portalHref("/petitions")}>All petitions</Link>
+        <Link className="rounded-full bg-cream px-3 py-2 text-xs font-medium ring-1 ring-line hover:ring-amber" href={portalHref("/vote")}>Browse votes</Link>
+      </div>
+    </section>, target);
 }

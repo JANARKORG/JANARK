@@ -5,11 +5,11 @@ import { avatarFor, avatars } from "@/lib/avatars";
 
 type Person = { anonId: string; avatarId?: string };
 
-export function Avatar({ person, size = 36 }: { person: Person; size?: number }) {
+export function Avatar({ person, size = 36, className = "" }: { person: Person; size?: number; className?: string }) {
   // Small local PNGs, already compressed and shared across profiles.
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={`/cartoonset/${avatarFor(person.anonId, person.avatarId)}.png`}
-    alt="" width={size} height={size} className="shrink-0" />;
+    alt="" width={size} height={size} className={`shrink-0 ${className}`} />;
 }
 
 export function ProfileAvatar({ profile, editable, children }: { profile: Person; editable: boolean; children: ReactNode }) {
@@ -41,9 +41,9 @@ export function ProfileAvatar({ profile, editable, children }: { profile: Person
   }
 
   return (
-    <div className="mt-3 space-y-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-        <Avatar person={{ ...profile, avatarId: choice ?? saved }} size={80} />
+        <Avatar person={{ ...profile, avatarId: choice ?? saved }} size={104} className="w-20 sm:w-[104px]" />
         {children}
         {editable && <button type="button" aria-expanded={choice !== null} disabled={busy}
           className="rounded-full border border-line px-4 py-2 text-sm font-semibold text-navy hover:border-navy"

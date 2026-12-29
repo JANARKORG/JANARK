@@ -45,9 +45,9 @@ export function resolveFeedKind(
     return {
       kind: "petition",
       label: "Petition",
-      bar: "bg-success",
-      pill: "bg-success/10",
-      pillText: "text-success",
+      bar: "bg-amber",
+      pill: "bg-amber/15",
+      pillText: "text-link",
       metric: "support",
     };
   }
@@ -55,9 +55,9 @@ export function resolveFeedKind(
     return {
       kind: "vote",
       label: "Open vote",
-      bar: "bg-fact",
-      pill: "bg-fact/10",
-      pillText: "text-fact",
+      bar: "bg-teal-600",
+      pill: "bg-teal-500/10",
+      pillText: "text-success",
       metric: "participants",
     };
   }
@@ -112,9 +112,9 @@ export function resolveFeedKind(
   return {
     kind: "discussion",
     label: "Discussion",
-    bar: "bg-chrome/35",
-    pill: "bg-chrome/5",
-    pillText: "text-navy/70",
+    bar: "bg-blue-600",
+    pill: "bg-blue-500/10",
+    pillText: "text-navy",
     metric: "support",
   };
 }
@@ -157,4 +157,17 @@ export function metricLabel(
   if (metric === "participants") return { value, label: "participants" };
   if (metric === "momentum") return { value, label: "momentum" };
   return { value, label: n === 1 ? "support" : "supports" };
+}
+
+/** Keep feed previews and discovery links on the same public route. */
+export function feedCardPath({ id, publicId, href }: {
+  id?: string; publicId?: string | null; href: string;
+}) {
+  if (id?.startsWith("sqlite:") && href) return href;
+  if (publicId) return `/p/${publicId}`;
+  const h = (href || "").trim();
+  if (!h || h === "/feed" || h.startsWith("/feed?")) {
+    return id ? `/p/${id}` : "/feed";
+  }
+  return h;
 }

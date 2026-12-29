@@ -14,9 +14,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function NoticePage({ params }: Props) {
   const { id } = await params;
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-      <NoticeView id={id} />
-    </div>
-  );
+  return <NoticeView id={id} />;
 }

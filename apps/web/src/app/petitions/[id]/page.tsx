@@ -1,3 +1,4 @@
+import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { hasLinkedAuthor } from "@/lib/identity";
 import { capabilities } from "@/lib/capabilities";
 import { petitions } from "@/lib/petition-policy";
@@ -42,17 +43,17 @@ export default async function PetitionDetailPage({ params }: Props) {
     .join(", ");
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <p className="text-xs uppercase tracking-wider text-muted">
-        Petition · {demand.status} · {demand.locationLevel} · {locationLabel}
+    <PostDetail category="Petition">
+      <p className="mt-2 text-xs font-medium text-muted">
+        {demand.status} · {demand.locationLevel} · {locationLabel}
       </p>
-      <h1 className="font-display mt-2 break-words text-3xl text-navy sm:text-4xl">
+      <PostTitle>
         {demand.title}
-      </h1>
-      <p className="mt-4 border-l-2 border-amber pl-4 text-lg font-medium text-navy">
+      </PostTitle>
+      <p className="mt-4 border-l-[3px] border-amber bg-cream p-4 font-display text-lg font-semibold leading-snug text-navy">
         Ask: {demand.ask}
       </p>
-      <p className="mt-3 text-sm text-muted">
+      <p className="mt-3 text-sm text-muted [&_a]:font-semibold [&_a]:text-navy">
         Target: {demand.target}
         {demand.targetDetail ? ` — ${demand.targetDetail}` : ""} ·{" "}
         <AuthorLink anonId={demand.authorAnonId} label={demand.authorLabel} /> ·{" "}
@@ -68,11 +69,11 @@ export default async function PetitionDetailPage({ params }: Props) {
         ask={demand.ask}
         body={demand.body}
       />}
-      <p className="mt-8 whitespace-pre-wrap text-lg leading-relaxed text-navy/90">
+      <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
         {demand.body}
       </p>
       {demand.mediaUrl ? (
-        <div className="mt-6 overflow-hidden">
+        <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
           {demand.mediaType === "video" ? (
             <video
               src={demand.mediaUrl}
@@ -91,15 +92,15 @@ export default async function PetitionDetailPage({ params }: Props) {
           )}
         </div>
       ) : null}
-      <p className="mt-6 text-xs text-muted">
+      <p className="mt-4 rounded-lg bg-cream px-4 py-3 text-xs leading-relaxed text-muted">
         Non-binding petition. Sign with full name, ZIP / postal code, and
         verified phone for geographic relevance. Upvote and comment as your
         anonymity ID — phone number is never shown publicly.
       </p>
-      <div className="mt-10">
+      <div className="mt-6">
         <DemandActions key={demand.status} demandId={demand.id} supportCount={demand.supportCount} />
       </div>
-      <AdSlot placement="post-bottom" />
-    </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
+    </PostDetail>
   );
 }

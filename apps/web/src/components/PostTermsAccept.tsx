@@ -14,6 +14,7 @@ type Props = {
   className?: string;
   /** Compact layout for comments / tight forms */
   compact?: boolean;
+  concise?: boolean;
 };
 
 /**
@@ -24,15 +25,15 @@ export function PostTermsAccept({
   onAcceptedChange,
   className = "",
   compact,
+  concise,
 }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className={`space-y-3 ${className}`}>
+    <div className={`${concise ? "min-w-0 space-y-2" : "space-y-3"} ${className}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-xs uppercase tracking-wider text-muted">
-          Civic posting terms
-        </p>
+        {concise ? <p className="text-xs leading-relaxed text-muted">Be respectful. Keep personal details out of comments.</p>
+          : <p className="text-xs uppercase tracking-wider text-muted">Civic posting terms</p>}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -48,6 +49,7 @@ export function PostTermsAccept({
           className={`max-h-64 overflow-y-auto border-l-2 border-amber/40 pl-3 text-sm text-navy ${
             compact ? "" : "sm:max-h-80"
           }`}
+          tabIndex={0}
           role="region"
           aria-label={CIVIC_POST_TERMS_TITLE}
         >

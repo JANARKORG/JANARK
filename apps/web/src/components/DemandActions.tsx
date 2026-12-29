@@ -27,6 +27,8 @@ export function DemandActions({
         compact={compact}
       />
       <EngageBar
+        detail={!compact}
+        className={compact ? "" : "border-t border-line pt-2"}
         targetType="demand"
         targetId={demandId}
         barOnly={compact}

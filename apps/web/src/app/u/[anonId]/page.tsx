@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function AnonProfilePage({ params }: Props) {
   const { anonId } = await params;
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-[860px] px-4 pb-10 pt-4 sm:px-7 sm:pt-6">
       <ProfileView anonId={anonId.toLowerCase()} />
     </div>
   );

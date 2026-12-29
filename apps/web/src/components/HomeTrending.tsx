@@ -4,6 +4,7 @@ import { usePublicList } from "./usePublicList";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { FeedDiscovery } from "./FeedDiscovery";
 import { FeedCard } from "@/components/Ui";
 import {
   FeedAdBreak,
@@ -85,6 +86,8 @@ const EMPTY_LOCATIONS: Locations = {
 };
 
 function HomeTrendingInner() {
+  // Only mark posts published since this view opened, never infer unread messages.
+  const [openedAt] = useState(() => Date.now());
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -522,8 +525,9 @@ function HomeTrendingInner() {
   );
 
   return (
-    <section className="px-4 py-4 sm:px-8 sm:py-5">
+    <section className="mx-auto max-w-[860px] px-4 pb-8 sm:px-7">
       <h1 className="sr-only">Community Feed</h1>
+      <FeedDiscovery posts={visiblePosts} />
 
       {filterSummary.length > 0 ? (
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -632,7 +636,7 @@ function HomeTrendingInner() {
         </p>
       )}
 
-      <div className="flex items-center gap-1 pb-2">
+      <div className="sticky top-0 z-20 flex items-center gap-1 border-b border-line bg-background py-2 sm:py-3">
       <div
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain max-sm:border-r max-sm:border-line max-sm:pr-2"
         ref={categories}
@@ -653,7 +657,7 @@ function HomeTrendingInner() {
               type="button"
               aria-pressed={active}
               onClick={() => setParam("type", t.value)}
-              className={`shrink-0 rounded-full px-4 py-2 text-sm transition ${
+              className={`shrink-0 rounded-full px-3 py-2 text-[13px] font-medium transition-colors ${
                 active
                   ? "bg-chrome text-on-chrome"
                   : "text-muted hover:bg-sand/70 hover:text-navy"
@@ -661,7 +665,7 @@ function HomeTrendingInner() {
             >
               {t.label}
               {typeof count === "number" && count > 0 ? (
-                <span className="ml-1.5 tabular-nums opacity-60">{count}</span>
+                <span className="ml-1.5 text-xs tabular-nums opacity-80">{count}</span>
               ) : null}
             </button>
           );
@@ -689,13 +693,24 @@ function HomeTrendingInner() {
         </button>
       </div>
 
-      <p className="mb-2 text-xs text-muted sm:hidden">Swipe for more categories</p>
-      <div className="mt-2 divide-y divide-line/70">
+      <p className="mt-2 text-xs text-muted sm:hidden">Swipe for more categories</p>
+      <div className="divide-y divide-line">
         {loading && posts.length === 0 && (
-          <p className="py-16 text-sm text-muted">Loading feed…</p>
+          <div role="status" className="divide-y divide-line motion-safe:animate-pulse">
+            <span className="sr-only">Loading feed…</span>
+            {[1, 2, 3].map(n => (
+              <div key={n} className="space-y-4 py-7" aria-hidden>
+                <div className="h-4 w-1/3 rounded bg-navy/10" />
+                <div className="h-7 w-4/5 rounded bg-navy/10" />
+                <div className="h-4 w-full rounded bg-navy/5" />
+                <div className="h-4 w-2/3 rounded bg-navy/5" />
+              </div>
+            ))}
+          </div>
         )}
         {empty && (
-          <div className="py-16">
+          <div className="py-14">
+            <h2 className="mb-2 font-display text-2xl font-semibold text-navy">No posts to show</h2>
             <p className="text-base text-muted">{emptyState.message}</p>
             <div className="mt-6 flex flex-wrap gap-3">
               {emptyState.actions.map((action, i) => (
@@ -717,9 +732,10 @@ function HomeTrendingInner() {
         {visiblePosts.map((item, index) => (
           <div key={item.id}>
             <FeedAdBreak index={index} breakIndexes={adBreaks} />
-            <div className="min-w-0">
+            <div className="min-w-0 py-4 sm:py-5">
             <FeedCard
               {...item}
+              fresh={!!item.createdAt && Date.parse(item.createdAt) > openedAt}
               blurMedia={
                 prefs.blurSensitiveMedia &&
                 resolveFeedKind(item.type, {
@@ -731,13 +747,13 @@ function HomeTrendingInner() {
             />
             {item.tags && item.tags.length > 0 ? (
               <InlineTags
-                className="mt-1 pl-5 sm:pl-6"
+                className="mt-3"
                 tags={item.tags}
                 onSelect={toggleTag}
                 limit={4}
               />
             ) : null}
-            <div className="mt-3 pl-5 sm:pl-6">
+            <div className="mt-2 [&_button]:transition motion-safe:[&_button:active]:scale-95 [&_button]:min-h-9 [&_button]:min-w-9">
               <FeedEngage post={item} compact />
             </div>
             </div>

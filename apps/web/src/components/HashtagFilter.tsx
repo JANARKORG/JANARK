@@ -111,15 +111,14 @@ export function InlineTags({
   const extra = clean.length - shown.length;
 
   return (
-    <p className={`text-sm leading-relaxed text-muted ${className}`}>
-      {shown.map((t, i) => (
+    <p className={`flex flex-wrap items-center gap-1.5 text-xs leading-relaxed text-muted ${className}`}>
+      {shown.map((t) => (
         <span key={t}>
-          {i > 0 ? <span className="mx-1.5 text-muted/40">·</span> : null}
           {onSelect ? (
             <button
               type="button"
               onClick={() => onSelect(t)}
-              className="text-link hover:underline"
+              className="max-w-full rounded-md bg-navy/5 px-2 py-1 font-medium text-navy transition hover:bg-navy/10 [overflow-wrap:anywhere]"
             >
               #{t}
             </button>

@@ -1,3 +1,4 @@
+import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { cache } from "react";
 import { linkedCards, publicSource } from "@/lib/linked-cards";
 import type { Metadata } from "next";
@@ -74,17 +75,17 @@ export default async function PublicPostPage({ params }: Props) {
       : String(post.excerpt ?? "");
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <PostDetail category="Public post">
       <p className="font-mono text-xs text-muted">{displayId}</p>
       <p className="mt-2 text-xs uppercase tracking-wider text-muted">
         {String(post.type)}
         {post.meta ? ` · ${String(post.meta)}` : ""}
       </p>
-      <h1 className="mt-3 font-display text-3xl text-navy sm:text-4xl">
+      <PostTitle>
         {String(post.title)}
-      </h1>
+      </PostTitle>
       {post.authorAnonId || post.author ? (
-        <p className="mt-3 text-sm text-muted">
+        <p className="mt-3 text-sm text-muted [&_a]:font-semibold [&_a]:text-navy">
           <AuthorLink
             anonId={post.authorAnonId ? String(post.authorAnonId) : null}
             label={post.author ? String(post.author) : "Citizen"}
@@ -97,11 +98,11 @@ export default async function PublicPostPage({ params }: Props) {
         title={String(post.title)}
         body={body}
       />
-      <p className="mt-6 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
+      <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
         {body}
       </p>
       {mediaUrl ? (
-        <div className="mt-6 overflow-hidden">
+        <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
           {mediaType === "video" ? (
             <video
               src={mediaUrl}
@@ -122,8 +123,8 @@ export default async function PublicPostPage({ params }: Props) {
           )}
         </div>
       ) : null}
-      <div className="mt-8 border-t border-line pt-4">
-        <FeedEngage
+      <div className="mt-4 border-t border-line pt-2">
+        <FeedEngage compact={false}
           post={{
             id: String(post._id),
             publicId:
@@ -138,7 +139,7 @@ export default async function PublicPostPage({ params }: Props) {
           }}
         />
       </div>
-      <AdSlot placement="post-bottom" />
-    </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
+    </PostDetail>
   );
 }

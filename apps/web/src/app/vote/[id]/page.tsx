@@ -1,3 +1,4 @@
+import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { AuthorLink } from "@/components/AuthorLink";
 import { civicAuthorsReady } from "@/lib/identity";
 import Link from "next/link";
@@ -39,20 +40,17 @@ export default async function VotePage({ params }: Props) {
   });
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <p className="text-xs uppercase tracking-wider text-muted">
-        Open reform vote
-      </p>
-      <h1 className="font-display mt-2 break-words text-3xl text-navy sm:text-4xl">{proposal.title}</h1>
-      {byline && <p className="mt-2 text-sm"><AuthorLink anonId={byline.anonId} /></p>}
+    <PostDetail category="Reform vote">
+      <PostTitle>{proposal.title}</PostTitle>
+      {byline && <p className="mt-3 text-sm font-semibold [&_a]:text-navy"><AuthorLink anonId={byline.anonId} /></p>}
       <NonBindingLabel className="mt-3" />
 
-      <p className="mt-6 text-lg leading-relaxed text-navy/90">
+      <p className="mt-4 text-base leading-relaxed text-navy/90">
         {proposal.description}
       </p>
 
       {proposal.mediaUrl ? (
-        <div className="mt-6 overflow-hidden">
+        <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
           <MediaViewer
             url={proposal.mediaUrl}
             mediaType={proposal.mediaType}
@@ -61,7 +59,7 @@ export default async function VotePage({ params }: Props) {
         </div>
       ) : null}
 
-      <section className="mt-8">
+      <section className="mt-5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Benefits
         </h2>
@@ -69,7 +67,7 @@ export default async function VotePage({ params }: Props) {
           {proposal.benefits.map((b) => (
             <li
               key={b}
-              className="py-1 text-sm text-muted"
+              className="rounded-md bg-navy/5 px-2.5 py-1 text-sm text-navy"
             >
               {b}
             </li>
@@ -77,7 +75,7 @@ export default async function VotePage({ params }: Props) {
         </ul>
       </section>
 
-      <div className="mt-8 grid gap-6 sm:grid-cols-2">
+      <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <div>
           <h2 className="text-xs font-semibold uppercase tracking-wider text-success">
             Arguments for
@@ -108,25 +106,25 @@ export default async function VotePage({ params }: Props) {
         <p className="mt-6 text-sm">
           <Link
             href={portalHref(`/issues/${proposal.issueSlug}`)}
-            className="text-link hover:underline"
+            className="inline-flex rounded-md bg-amber/15 px-3 py-2 font-semibold text-link hover:underline"
           >
             View related issue →
           </Link>
         </p>
       )}
 
-      <div className="mt-10">
+      <div className="mt-6 rounded-xl border border-line bg-cream p-4 sm:p-5">
         <VoteForm proposal={proposal} />
       </div>
 
-      <section className="mt-12">
-        <h2 className="font-display text-2xl text-navy">Discussion</h2>
+      <section className="mt-7 border-t border-line pt-5">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-navy">Discussion</h2>
         <p className="mt-2 text-sm text-muted">
           Separate from the formal poll above — upvote, downvote, comment, and
           reply as anonymity IDs.
         </p>
         <div className="mt-6">
-          <EngageBar
+          <EngageBar detail
             targetType="proposal"
             targetId={proposal.id}
             sharePath={`/vote/${proposal.id}`}
@@ -136,7 +134,7 @@ export default async function VotePage({ params }: Props) {
         </div>
       </section>
 
-      <section className="mt-12">
+      <section className="mt-7 border-t border-line pt-5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-navy">Other open votes</h2>
           <Link href={portalHref("/vote/new")} className="text-sm text-link hover:underline">
@@ -156,7 +154,7 @@ export default async function VotePage({ params }: Props) {
           ))}
         </ul>
       </section>
-      <AdSlot placement="post-bottom" />
-    </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
+    </PostDetail>
   );
 }

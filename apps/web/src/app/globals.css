@@ -14,18 +14,18 @@
 :root,
 [data-theme="brand-day"] {
   --background: #ffffff;
-  --foreground: #02274b;
-  --navy: #02274b;
+  --foreground: #263b50;
+  --navy: #153653;
   --navy-mid: #002e57;
-  --chrome: #02274b;
+  --chrome: #153653;
   --chrome-mid: #002e57;
-  --amber: #f89e17;
+  --amber: #e9b84a;
   --amber-bright: #ffc83d;
   --on-amber: #02274b;
   --link: #9a4d00;
   --saffron: #9a4d00;
   --sand: #ffe7a3;
-  --cream: #fff8e8;
+  --cream: #fffdf5;
   --muted: #5d6264;
   --line: #d9dde0;
   --white: #ffffff;
@@ -35,8 +35,8 @@
   --fact: #002e57;
   --news: #8a6a12;
   --opinion: #5d6264;
-  --font-display: var(--font-fraunces), Georgia, serif;
-  --font-body: var(--font-source-sans), system-ui, sans-serif;
+  --font-display: var(--font-lora), Georgia, serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
 }
 
 [data-theme="brand-warm"] {
@@ -404,4 +404,19 @@ svg {
   font-family: var(--font-manrope), system-ui, sans-serif;
   font-weight: 800;
   letter-spacing: -0.04em;
+}
+
+/* Compact preview markers only. Live ads keep their provider-reserved height. */
+[data-detail-rail] [data-ad-preview="true"],
+.share-ad[data-ad-preview="true"] {
+  min-height: 5rem !important;
+  margin-block: 1rem 0;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--navy) 4%, transparent);
+  color: var(--muted);
+}
+[data-detail-rail] .ad-slot {
+  margin-block: 1rem 0;
+  border: 0;
 }

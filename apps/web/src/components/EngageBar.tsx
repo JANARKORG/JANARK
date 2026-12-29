@@ -30,6 +30,7 @@ type Props = {
   shareText?: string;
   /** Start with comments collapsed (still shows comment button) */
   barOnly?: boolean;
+  detail?: boolean;
   className?: string;
   onChange?: (c: EngageCounts) => void;
 };
@@ -41,6 +42,7 @@ export function EngageBar({
   shareTitle,
   shareText,
   barOnly,
+  detail = false,
   className = "",
   onChange,
 }: Props) {
@@ -154,16 +156,20 @@ export function EngageBar({
 
   return (
     <div className={className}>
-      <div className="flex flex-wrap items-center gap-0.5">
+      <div className={detail
+        ? "flex flex-wrap items-center gap-1 border-b border-line pb-2 sm:gap-2 [&>button]:min-h-10 [&>button]:min-w-10 [&>button]:rounded-full [&>button]:gap-1.5 [&>button:hover]:bg-navy/5 [&>button[aria-pressed=true]]:bg-amber/15 sm:[&>button]:px-3"
+        : "flex flex-wrap items-center gap-0.5"}>
         <button
           type="button"
           disabled={busy || readOnly}
           onClick={() => vote("upvote")}
           aria-label={`Upvote, ${counts.upvotes}`}
+          aria-pressed={counts.myVote === 1}
           title="Upvote"
           className={iconBtnClass(counts.myVote === 1)}
         >
           <IconUp />
+          {detail && <span className="hidden text-xs font-medium sm:inline">Upvote</span>}
           {counts.upvotes > 0 ? (
             <span className="min-w-[1ch] text-xs tabular-nums">{counts.upvotes}</span>
           ) : null}
@@ -173,10 +179,12 @@ export function EngageBar({
           disabled={busy || readOnly}
           onClick={() => vote("downvote")}
           aria-label={`Downvote, ${counts.downvotes}`}
+          aria-pressed={counts.myVote === -1}
           title="Downvote"
           className={iconBtnClass(counts.myVote === -1, true)}
         >
           <IconDown />
+          {detail && <span className="hidden text-xs font-medium sm:inline">Downvote</span>}
           {counts.downvotes > 0 ? (
             <span className="min-w-[1ch] text-xs tabular-nums">
               {counts.downvotes}
@@ -188,10 +196,12 @@ export function EngageBar({
           disabled={readOnly}
           onClick={() => setShowComments((v) => !v)}
           aria-label={`Comments, ${counts.commentCount}`}
+          aria-expanded={showComments}
           title="Comments"
           className={iconBtnClass(showComments)}
         >
           <IconComment />
+          {detail && <span className="hidden text-xs font-medium sm:inline">Comments</span>}
           {counts.commentCount > 0 ? (
             <span className="min-w-[1ch] text-xs tabular-nums">
               {counts.commentCount}
@@ -200,6 +210,7 @@ export function EngageBar({
         </button>
         {resolvedSharePath ? (
           <ShareMenuButton
+            showLabel={detail}
             path={resolvedSharePath}
             title={shareTitle}
             text={shareText}
@@ -209,7 +220,8 @@ export function EngageBar({
           targetType={targetType}
           targetId={targetId}
           label="this post"
-          className="ml-auto sm:ml-0.5"
+          showLabel={detail}
+          className={detail ? "ml-auto" : "ml-auto sm:ml-0.5"}
         />
       </div>
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
@@ -217,6 +229,7 @@ export function EngageBar({
       {readOnly && <p className="text-xs text-muted">Feed reactions and comments are paused.</p>}
       {!readOnly && showComments && (
         <CommentThread
+          detail={detail}
           targetType={targetType}
           targetId={targetId}
           onCountChange={(n) => {

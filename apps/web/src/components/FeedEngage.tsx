@@ -83,6 +83,7 @@ export function FeedEngage({ post, compact = true }: Props) {
       targetType={targetType}
       targetId={targetId}
       barOnly={compact}
+      detail={!compact}
       sharePath={sharePath}
       shareTitle={post.title}
     />

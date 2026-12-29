@@ -1,5 +1,7 @@
 "use client";
 
+import { PostDetail, PostTitle } from "@/components/PostDetail";
+import { IconFlame, IconMapPin, IconMegaphone, IconUser } from "@/components/Icons";
 import { AttachmentImage } from "@/components/AttachmentImage";
 import { AuthorLink } from "@/components/AuthorLink";
 import Link from "next/link";
@@ -25,28 +27,17 @@ type Share = {
   createdAt: string;
 };
 
-const CONVERT = [
-  {
-    href: "/reports/new",
-    label: "Convert to Report",
-    hint: "When this needs official attention",
-  },
-  {
-    href: "/issues/new",
-    label: "Raise an Issue",
-    hint: "When this is a recurring civic problem",
-  },
-  {
-    href: "/petitions/new",
-    label: "Start a Petition",
-    hint: "When you want signatures for change",
-  },
-  {
-    href: "/feed/new",
-    label: "Start a Discussion",
-    hint: "When you want community debate",
-  },
-] as const;
+// Shares have one caption. Split only at a natural boundary and retain all the text.
+function captionParts(caption: string) {
+  const text = caption.trim();
+  const firstLine = text.split("\n", 1)[0].trim();
+  const sentence = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("en", { granularity: "sentence" }).segment(firstLine).containing(0)?.segment.trim()
+    : undefined;
+  const title = firstLine.length <= 120 && firstLine !== text ? firstLine : sentence || firstLine;
+  if (!title || title.length > 120) return { title: "Community post", description: text };
+  return { title, description: text.slice(title.length).trim() };
+}
 
 export default function ShareDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -100,52 +91,41 @@ export default function ShareDetailPage() {
     [share.city].filter(Boolean).join(", ") ||
     null;
 
+  const { title, description } = captionParts(share.caption);
   return (
-    <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6">
-      <Link
-        href={portalHref("/")}
-        className="text-sm text-muted hover:text-link"
-      >
-        ← Feed
-      </Link>
+    <PostDetail category="Community post">
+      <article className="mt-2">
+        <header>
+          <PostTitle>{title}</PostTitle>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <span className="grid shrink-0 place-items-center text-link">
+                <IconUser />
+              </span>
+              <AuthorLink anonId={share.authorAnonId} label={share.authorLabel}
+                className="text-sm font-semibold text-navy hover:underline" />
+            </span>
+            {place && <span className="inline-flex items-center gap-1"><IconMapPin className="size-3.5 shrink-0" />{place}</span>}
+            <time dateTime={share.createdAt}>{new Date(share.createdAt).toLocaleString("en-IN", {
+              day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+            })}</time>
+          </div>
+        </header>
 
-      <article className="mt-6">
-        <p className="text-xs font-medium uppercase tracking-wide text-navy/50">
-          Community Post
-        </p>
-
-        {share.mediaUrl ? (
-          share.mediaType === "video" ? (
-            <video
-              src={share.mediaUrl}
-              controls
-              className="mt-4 w-full rounded-xl bg-chrome/5"
-            />
-          ) : (
-            <AttachmentImage
-              key={share.mediaUrl}
-              url={share.mediaUrl}
-              alt=""
-              className="mt-4 w-full rounded-xl object-cover"
-            />
-          )
-        ) : null}
-
-        <p className="mt-5 whitespace-pre-wrap text-[17px] leading-relaxed text-navy">
-          {share.caption}
-        </p>
-
-        <p className="mt-4 text-sm text-muted">
-          <AuthorLink anonId={share.authorAnonId} label={share.authorLabel} />
-          {place ? ` · ${place}` : ""}
-          {" · "}
-          {new Date(share.createdAt).toLocaleString("en-IN", {
-            day: "numeric",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-        </p>
+        {share.mediaUrl && (
+          <figure className="mt-4 overflow-hidden rounded-lg bg-navy/5">
+            {share.mediaType === "video" ? (
+              <video src={share.mediaUrl} controls playsInline preload="metadata"
+                className="max-h-[60svh] w-full object-contain" />
+            ) : (
+              <AttachmentImage key={share.mediaUrl} url={share.mediaUrl} alt="Community post attachment"
+                className="max-h-[60svh] w-full object-contain" />
+            )}
+          </figure>
+        )}
+        {description && (
+          <p className="mt-4 max-w-[72ch] whitespace-pre-wrap text-base leading-relaxed text-foreground">{description}</p>
+        )}
 
         <OwnContentMenu
           className="mt-4"
@@ -162,28 +142,24 @@ export default function ShareDetailPage() {
           onDeleted={() => router.push(portalHref("/"))}
         />
 
-        {share.issueSlug ? (
-          <p className="mt-3 text-sm">
-            <Link
-              href={portalHref(`/issues/${share.issueSlug}`)}
-              className="text-link hover:underline"
-            >
-              Related issue
-            </Link>
-          </p>
-        ) : null}
-        {share.petitionId ? (
-          <p className="mt-1 text-sm">
-            <Link
-              href={portalHref(`/petitions/${share.petitionId}`)}
-              className="text-link hover:underline"
-            >
-              Linked petition
-            </Link>
-          </p>
-        ) : null}
+        {(share.issueSlug || share.petitionId) && (
+          <nav aria-label="Related civic action" className="mt-4 flex flex-wrap gap-2">
+            {share.issueSlug && (
+              <Link href={portalHref(`/issues/${share.issueSlug}`)}
+                className="inline-flex items-center gap-1 rounded-md bg-navy/5 px-2 py-2.5 sm:gap-2 sm:px-3 text-xs font-semibold transition hover:bg-navy/10">
+                <IconFlame /> Related issue <span aria-hidden className="hidden sm:inline">→</span>
+              </Link>
+            )}
+            {share.petitionId && (
+              <Link href={portalHref(`/petitions/${share.petitionId}`)}
+                className="inline-flex items-center gap-1 rounded-md bg-amber/15 px-2 py-2.5 sm:gap-2 sm:px-3 text-xs font-semibold transition hover:bg-amber/25">
+                <IconMegaphone /> Linked petition <span aria-hidden className="hidden sm:inline">→</span>
+              </Link>
+            )}
+          </nav>
+        )}
 
-        <div className="mt-6 border-t border-line pt-4">
+        <div className="mt-4 border-t border-line pt-2">
           <FeedEngage
             post={{
               id: feedId || share.id,
@@ -199,27 +175,8 @@ export default function ShareDetailPage() {
         </div>
       </article>
 
-      <AdSlot placement="post-bottom" />
+      <AdSlot placement="post-bottom" className="share-ad" />
 
-      <section className="mt-10 border-t border-line pt-8">
-        <h2 className="text-base font-medium text-navy">Take this further</h2>
-        <p className="mt-1 text-sm text-muted">
-          Shared lightly — turn it into structured civic action when ready.
-        </p>
-        <ul className="mt-5 space-y-2">
-          {CONVERT.map((c) => (
-            <li key={c.href}>
-              <Link
-                href={portalHref(c.href)}
-                className="flex flex-col rounded-xl border border-line px-4 py-3 transition hover:border-amber/40 hover:bg-sand/30"
-              >
-                <span className="text-sm font-medium text-navy">{c.label}</span>
-                <span className="text-xs text-muted">{c.hint}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    </PostDetail>
   );
 }

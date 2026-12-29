@@ -12,6 +12,7 @@ import type { EngageTarget } from "@/lib/engage";
 import type { MediaType } from "@/lib/media";
 import { termsPayload } from "@/lib/civic-post-terms";
 import {
+  IconChat,
   IconDown,
   IconReply,
   IconUp,
@@ -39,6 +40,7 @@ type Comment = {
 type Props = {
   targetType: Exclude<EngageTarget, "comment">;
   targetId: string;
+  detail?: boolean;
   onCountChange?: (topLevelCount: number) => void;
 };
 
@@ -49,6 +51,7 @@ function countTopLevel(comments: Comment[]) {
 export function CommentThread({
   targetType,
   targetId,
+  detail = false,
   onCountChange,
 }: Props) {
   const { ensureAuth, session } = useAuth();
@@ -248,14 +251,15 @@ export function CommentThread({
   }
 
   return (
-    <div className="mt-6 border-t border-line pt-6">
-      <h3 className="font-display text-lg text-navy">Comments</h3>
+    <div className={detail ? "pt-5" : "mt-6 border-t border-line pt-6"}>
+      {detail ? <h2 className="font-display text-2xl font-semibold text-navy">Comments</h2>
+        : <h3 className="font-display text-lg text-navy">Comments</h3>}
       <p className="mt-1 text-xs text-muted">
-        Posted as your anonymity ID. Phone number is never shown.
+        Your public ID appears with your comment. Your phone number stays private.
       </p>
 
       <form
-        className="mt-4 space-y-2"
+        className={detail ? "mt-3 grid min-w-0 gap-3 rounded-xl border border-line bg-white p-3 focus-within:border-navy/40 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-4" : "mt-4 space-y-2"}
         onSubmit={(e) => {
           e.preventDefault();
           void submit(draft, null, mediaUrl);
@@ -264,12 +268,15 @@ export function CommentThread({
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          rows={3}
+          aria-label="Add a comment"
+          rows={detail ? 2 : 3}
           placeholder="Add a comment…"
-          className="w-full border border-line bg-white px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-amber focus:outline-none"
+          className={detail ? "col-span-full block min-h-16 w-full resize-y rounded-md bg-white px-1 py-1 text-base leading-relaxed text-navy placeholder:text-muted focus-visible:outline-2 focus-visible:outline-amber" : "w-full border border-line bg-white px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-amber focus:outline-none"}
         />
-        <MediaAttach value={mediaUrl} onChange={setMediaUrl} gifOnly />
+        <MediaAttach value={mediaUrl} onChange={setMediaUrl} gifOnly
+          className={detail ? "col-span-full min-w-0 [&>button]:min-h-9 [&>button]:rounded-md [&>button]:bg-navy/5 [&>button]:px-3 [&>button]:text-xs [&>button]:font-semibold [&>button:hover]:bg-amber/15 [&_input]:rounded-md" : ""} />
         <PostTermsAccept
+          concise={detail}
           accepted={acceptedTerms}
           onAcceptedChange={setAcceptedTerms}
           compact
@@ -277,21 +284,29 @@ export function CommentThread({
         <button
           type="submit"
           disabled={busy || !acceptedTerms}
-          className="bg-chrome px-4 py-2 text-sm text-on-chrome hover:bg-chrome-mid disabled:opacity-60"
+          className={detail ? "min-h-10 self-end rounded-full bg-chrome px-6 py-2 text-sm font-semibold text-on-chrome transition hover:bg-chrome-mid disabled:cursor-not-allowed disabled:opacity-60 motion-safe:enabled:active:scale-95" : "bg-chrome px-4 py-2 text-sm text-on-chrome hover:bg-chrome-mid disabled:opacity-60"}
         >
           {busy ? "Posting…" : "Comment"}
         </button>
       </form>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
 
-      <ul className="mt-6 space-y-5">
+      <ul className={detail ? "mt-4 space-y-5" : "mt-6 space-y-5"}>
         {readState === "failed" && (
           <li role="alert">Comments temporarily unavailable.{" "}
             <button type="button" className="underline" onClick={() => void load()}>Retry</button>
           </li>
         )}
         {readState === "ready" && comments.length === 0 && (
-          <li className="text-sm text-muted">No comments yet — start the thread.</li>
+          detail ? (
+            <li className="flex items-center gap-3 rounded-lg bg-cream px-4 py-3">
+              <IconChat className="size-6 shrink-0 text-link" />
+              <div>
+                <p className="text-sm font-semibold text-navy">No comments yet</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">What have you noticed? Share a local detail or suggest a next step.</p>
+              </div>
+            </li>
+          ) : <li className="text-sm text-muted">No comments yet — start the thread.</li>
         )}
         {comments.map((c) => (
           <CommentItem

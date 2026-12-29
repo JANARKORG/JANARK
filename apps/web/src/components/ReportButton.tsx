@@ -14,6 +14,7 @@ type Props = {
   targetId: string;
   /** Optional label for the popup title */
   label?: string;
+  showLabel?: boolean;
   className?: string;
 };
 
@@ -29,6 +30,7 @@ function ReportDialog({
   targetType,
   targetId,
   label = "this content",
+  showLabel,
   className = "",
 }: Props) {
   const { ensureAuth } = useAuth();
@@ -217,6 +219,7 @@ function ReportDialog({
         className={`inline-flex min-h-9 min-w-9 items-center justify-center rounded-sm text-muted transition hover:text-danger ${className}`}
       >
         <IconFlag />
+        {showLabel && <span className="hidden text-xs font-medium sm:inline">Report</span>}
       </button>
       {modal}
     </>

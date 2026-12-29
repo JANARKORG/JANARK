@@ -1,3 +1,4 @@
+import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { hasLinkedAuthor } from "@/lib/identity";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -37,14 +38,14 @@ export default async function ReportDetailPage({ params }: Props) {
     .join(", ");
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <p className="text-xs uppercase tracking-wider text-muted">
+    <PostDetail category="Citizen report">
+      <p className="mt-2 text-xs font-medium text-muted">
         {report.type} · {report.locationLevel} · {locationLabel}
       </p>
-      <h1 className="font-display mt-2 break-words text-3xl text-navy sm:text-4xl">
+      <PostTitle>
         {report.title}
-      </h1>
-      <p className="mt-3 text-sm text-muted">
+      </PostTitle>
+      <p className="mt-3 text-sm text-muted [&_a]:font-semibold [&_a]:text-navy">
         <AuthorLink anonId={report.authorAnonId} label={report.authorLabel} /> ·{" "}
         {report.createdAt.toISOString().slice(0, 10)}
       </p>
@@ -54,11 +55,11 @@ export default async function ReportDetailPage({ params }: Props) {
         title={report.title}
         body={report.body}
       />
-      <p className="mt-8 whitespace-pre-wrap text-lg leading-relaxed text-navy/90">
+      <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
         {report.body}
       </p>
       {report.mediaUrl ? (
-        <div className="mt-6 overflow-hidden">
+        <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
           {report.mediaType === "video" ? (
             <video
               src={report.mediaUrl}
@@ -78,14 +79,14 @@ export default async function ReportDetailPage({ params }: Props) {
           )}
         </div>
       ) : null}
-      <p className="mt-6 text-xs text-muted">
+      <p className="mt-4 rounded-lg bg-cream px-4 py-3 text-xs leading-relaxed text-muted">
         Non-binding citizen signal. Not a police FIR. For emergencies, contact
         local authorities.
       </p>
-      <div className="mt-10">
+      <div className="mt-4 border-t border-line pt-2">
         <ReportActions reportId={report.id} />
       </div>
-      <AdSlot placement="post-bottom" />
-    </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
+    </PostDetail>
   );
 }

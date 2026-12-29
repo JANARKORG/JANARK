@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import {
+  Inter,
+  Lora,
   Fraunces,
   Literata,
   Manrope,
@@ -24,6 +26,9 @@ import { sys, templates } from "@/lib/config";
 import { AD_CONFIG } from "@/config/ads";
 import { DEFAULT_THEME_ID, THEME_STORAGE_KEY } from "@/lib/themes";
 import "./globals.css";
+
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
+const lora = Lora({ variable: "--font-lora", subsets: ["latin"] });
 
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"], weight: "800" });
 
@@ -126,7 +131,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme={DEFAULT_THEME_ID}
-      className={`${fraunces.variable} ${literata.variable} ${sourceSans.variable} ${nunito.variable} ${outfit.variable} ${manrope.variable} h-full antialiased`}
+      className={`${inter.variable} ${lora.variable} ${fraunces.variable} ${literata.variable} ${sourceSans.variable} ${nunito.variable} ${outfit.variable} ${manrope.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

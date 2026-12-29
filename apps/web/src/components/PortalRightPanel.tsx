@@ -22,18 +22,16 @@ function activityLabel(count: number) {
   return fill(copy.activityPosts, { count });
 }
 
-/**
- * Right rail — Trending today with context, not bare counts.
- * Thresholds/copy from config/rules.json + config/templates.json.
- * Shows a short viewport of topics; list scrolls up to trendingMaxTopics.
- */
-export function PortalRightPanel() {
+export function PortalRightPanel({ discoveryRef, detailRails }: {
+  discoveryRef: (node: HTMLDivElement | null) => void; detailRails: boolean;
+}) {
   const pathname = usePathname();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [ready, setReady] = useState(false);
   const feed = rules.feed();
   const copy = templates.portal();
   const layout = sys.portal();
+  const peak = Math.max(1, ...topics.map(topic => topic.count));
   const listMaxHeightPx =
     feed.trendingVisibleTopics * layout.trendingTopicRowHeightPx +
     Math.max(0, feed.trendingVisibleTopics - 1) * layout.trendingTopicGapPx;
@@ -80,16 +78,16 @@ export function PortalRightPanel() {
 
   return (
     <aside
-      className="hidden h-full min-h-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line/50 px-5 py-7 lg:flex"
+      data-detail-rail={detailRails ? "true" : undefined}
+      className="hidden h-full min-h-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line px-4 py-5 lg:flex"
       style={{ width: layout.rightRailWidthPx }}
       aria-label={copy.trendingAriaLabel}
     >
-      <AdSlot placement="sidebar" className="mb-6 mt-0 shrink-0" />
 
-      <p className="shrink-0 font-display text-lg tracking-tight text-navy">
+      <p className="shrink-0 font-display text-xl font-semibold tracking-tight text-navy">
         {copy.trendingTitle}
       </p>
-      <p className="mt-1 shrink-0 text-sm text-muted">{copy.trendingSubtitle}</p>
+      <p className="mt-1 shrink-0 text-xs text-muted">{copy.trendingSubtitle}</p>
 
       {!ready && topics.length === 0 ? (
         <p className="mt-6 shrink-0 text-sm text-muted">{copy.trendingLoading}</p>
@@ -99,7 +97,7 @@ export function PortalRightPanel() {
         </p>
       ) : (
         <div
-          className="mt-6 shrink-0 overflow-y-auto overscroll-contain"
+          className="mt-3 shrink-0 overflow-y-auto overscroll-contain"
           style={
             topics.length > feed.trendingVisibleTopics
               ? { height: listMaxHeightPx, maxHeight: listMaxHeightPx }
@@ -114,15 +112,20 @@ export function PortalRightPanel() {
               <li key={t.tag}>
                 <Link
                   href={portalHref(`/?tag=${encodeURIComponent(t.tag)}`)}
-                  className="group flex items-center rounded-lg px-2 transition hover:bg-sand/50"
+                  className="group flex items-center rounded px-1 transition hover:bg-navy/5"
                   style={{ minHeight: layout.trendingTopicRowHeightPx }}
                 >
+                  {detailRails && (
+                    <span aria-hidden className="mr-2 h-1.5 w-6 shrink-0 overflow-hidden rounded-full bg-navy/10">
+                      <span className="block h-full rounded-full bg-amber" style={{ width: (t.count / peak * 100) + "%" }} />
+                    </span>
+                  )}
                   <span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
-                    <span className="truncate text-[15px] font-medium text-navy group-hover:text-navy-mid">
+                    <span className="truncate text-sm font-medium text-navy group-hover:text-navy-mid">
                       #{t.tag}
                     </span>
                     <span className="shrink-0 text-right text-xs tabular-nums text-muted">
-                      {activityLabel(t.count)}
+                      {detailRails ? (t.count === 1 ? "1 post" : t.count + " posts") : activityLabel(t.count)}
                     </span>
                   </span>
                 </Link>
@@ -132,6 +135,8 @@ export function PortalRightPanel() {
         </div>
       )}
 
+      <div className="shrink-0" ref={discoveryRef} />
+      <AdSlot placement="sidebar" className="mt-6 shrink-0" />
       <AdSlot
         placement="sidebar-below-trending"
         className="mb-0 mt-6 shrink-0"
@@ -139,7 +144,7 @@ export function PortalRightPanel() {
 
       <Link
         href={portalHref("/dashboard")}
-        className="mt-auto pt-8 text-sm text-muted transition hover:text-link"
+        className={`${detailRails ? "mt-4 border-t border-line pt-4" : "mt-auto pt-8"} text-sm text-muted transition hover:text-link`}
       >
         {copy.seeActivity}
       </Link>

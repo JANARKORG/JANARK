@@ -1,3 +1,4 @@
+import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { AuthorLink } from "@/components/AuthorLink";
 import { civicAuthorsReady } from "@/lib/identity";
 import Link from "next/link";
@@ -74,15 +75,15 @@ export default async function IssueDetailPage({ params }: Props) {
   const linkedVotes = proposals.map(mapProposal);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <p className="text-xs uppercase tracking-wider text-muted">
+    <PostDetail category="Issue">
+      <p className="mt-2 text-xs font-medium text-muted">
         {issue.category}
       </p>
-      <h1 className="font-display mt-2 break-words text-3xl text-navy sm:text-5xl">
+      <PostTitle>
         {issue.title}
-      </h1>
-      {byline && <p className="mt-2 text-sm"><AuthorLink anonId={byline.anonId} /></p>}
-      <p className="mt-3 text-sm text-muted">
+      </PostTitle>
+      {byline && <p className="mt-3 text-sm font-semibold [&_a]:text-navy"><AuthorLink anonId={byline.anonId} /></p>}
+      <p className="mt-3 text-sm text-muted [&_a]:font-semibold [&_a]:text-navy">
         {live.rating > 0 ? (
           <>
             <Stars rating={live.rating} /> ·{" "}
@@ -92,11 +93,11 @@ export default async function IssueDetailPage({ params }: Props) {
         {live.voteCount === 0 ? " · none yet" : null}
       </p>
 
-      <section className="mt-10">
+      <section className="mt-6">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Summary
         </h2>
-        <p className="mt-3 text-lg leading-relaxed text-navy/90">
+        <p className="mt-2 text-base leading-relaxed text-navy/90">
           {issue.summary}
         </p>
         {issue.mediaUrl ? (
@@ -110,7 +111,7 @@ export default async function IssueDetailPage({ params }: Props) {
         ) : null}
       </section>
 
-      <section className="mt-10 border-l-2 border-fact pl-4">
+      <section className="mt-5 border-l-[3px] border-amber bg-cream p-4">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-fact">
           Current situation · Facts
         </h2>
@@ -119,12 +120,12 @@ export default async function IssueDetailPage({ params }: Props) {
         </p>
       </section>
 
-      <section className="mt-10">
-        <h2 className="font-display text-2xl text-navy">Why it matters</h2>
+      <section className="mt-6">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-navy">Why it matters</h2>
         <p className="mt-3 leading-relaxed text-muted">{issue.whyItMatters}</p>
       </section>
 
-      <div className="mt-10 grid gap-8 sm:grid-cols-2">
+      <div className="mt-5 grid gap-5 sm:grid-cols-2">
         {issue.pros.length > 0 ? (
           <section>
             <h2 className="text-xs font-semibold uppercase tracking-wider text-success">
@@ -156,18 +157,18 @@ export default async function IssueDetailPage({ params }: Props) {
       </div>
 
       {issue.pros.length === 0 && issue.cons.length === 0 ? (
-        <p className="mt-10 text-sm text-muted">
+        <p className="mt-6 text-sm text-muted">
           Balanced arguments will grow from discussion — not from a form.
         </p>
       ) : null}
 
-      <section className="mt-12">
-        <h2 className="font-display text-2xl text-navy">Discussion</h2>
+      <section className="mt-7 border-t border-line pt-5">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-navy">Discussion</h2>
         <p className="mt-2 text-sm text-muted">
           Upvote, downvote, comment, and reply — all as anonymity IDs.
         </p>
         <div className="mt-6">
-          <EngageBar
+          <EngageBar detail
             targetType="issue"
             targetId={slug}
             sharePath={`/issues/${slug}`}
@@ -177,8 +178,8 @@ export default async function IssueDetailPage({ params }: Props) {
         </div>
       </section>
 
-      <section className="mt-12">
-        <h2 className="font-display text-2xl text-navy">Vote</h2>
+      <section className="mt-7 border-t border-line pt-5">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-navy">Vote</h2>
         <ul className="mt-4 space-y-3">
           {linkedVotes.length === 0 && (
             <li>
@@ -204,8 +205,8 @@ export default async function IssueDetailPage({ params }: Props) {
       </section>
 
       {related.length > 0 && (
-        <section className="mt-12">
-          <h2 className="font-display text-2xl text-navy">Related issues</h2>
+        <section className="mt-7 border-t border-line pt-5">
+          <h2 className="font-display text-2xl font-semibold tracking-tight text-navy">Related issues</h2>
           <ul className="mt-4 space-y-2">
             {related.map((r) => (
               <li key={r.slug}>
@@ -221,7 +222,7 @@ export default async function IssueDetailPage({ params }: Props) {
         </section>
       )}
 
-      <section className="mt-12">
+      <section className="mt-7 border-t border-line pt-5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Sources
         </h2>
@@ -240,6 +241,6 @@ export default async function IssueDetailPage({ params }: Props) {
           ))}
         </ul>
       </section>
-    </div>
+    </PostDetail>
   );
 }

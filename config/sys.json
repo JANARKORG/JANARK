@@ -2,9 +2,9 @@
   "portal": {
     "maxWidthPx": 1380,
     "headerHeightRem": 3.5,
-    "leftRailWidthPx": 340,
-    "rightRailWidthPx": 340,
-    "trendingTopicRowHeightPx": 44,
+    "leftRailWidthPx": 280,
+    "rightRailWidthPx": 280,
+    "trendingTopicRowHeightPx": 34,
     "trendingTopicGapPx": 2,
     "mobileNavHeightRem": 3.5,
     "drawerMaxWidthRem": 18.5,

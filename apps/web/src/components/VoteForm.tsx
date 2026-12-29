@@ -162,7 +162,7 @@ function BallotForm({ proposal }: { proposal: Proposal }) {
     <div className="space-y-6">
       <div className="space-y-4">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <h2 className="font-display text-lg text-navy sm:text-xl">Cast your vote</h2>
+          <h2 className="font-display text-xl font-semibold text-navy sm:text-2xl">Cast your vote</h2>
           <DemoBadge />
         </div>
         <NonBindingLabel className="mb-5" />
@@ -219,7 +219,7 @@ function BallotForm({ proposal }: { proposal: Proposal }) {
                 {LIKERT.map((opt) => (
                   <label
                     key={opt.value}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 border border-transparent px-2 py-2.5 hover:border-line hover:bg-sand/50"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3 py-2.5 transition-colors hover:border-amber has-checked:border-amber has-checked:bg-amber/10"
                   >
                     <input
                       type="radio"
@@ -243,7 +243,7 @@ function BallotForm({ proposal }: { proposal: Proposal }) {
                 {proposal.options.map((opt) => (
                   <label
                     key={opt}
-                    className="flex cursor-pointer items-center gap-3 px-2 py-2 hover:bg-sand/50"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3 py-2 transition-colors hover:border-amber has-checked:border-amber has-checked:bg-amber/10"
                   >
                     <input
                       type="checkbox"
@@ -265,7 +265,7 @@ function BallotForm({ proposal }: { proposal: Proposal }) {
                 {proposal.options.map((opt) => (
                   <label
                     key={opt}
-                    className="flex cursor-pointer items-center gap-3 px-2 py-2 hover:bg-sand/50"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3 py-2 transition-colors hover:border-amber has-checked:border-amber has-checked:bg-amber/10"
                   >
                     <input
                       type="radio"
@@ -284,7 +284,7 @@ function BallotForm({ proposal }: { proposal: Proposal }) {
             <button
               type="submit"
               disabled={saving}
-              className="bg-chrome px-5 py-2.5 text-sm font-medium text-on-chrome transition hover:bg-chrome-mid disabled:opacity-60"
+              className="rounded-full bg-chrome px-5 py-2.5 text-sm font-medium text-on-chrome transition hover:bg-chrome-mid disabled:opacity-60"
             >
               {saving ? "Saving…" : "Submit vote"}
             </button>
@@ -305,7 +305,7 @@ function BallotForm({ proposal }: { proposal: Proposal }) {
                       <span className="text-navy">{formatLabel(key)}</span>
                       <span className="text-muted">{pct}%</span>
                     </div>
-                    <div className="h-2 overflow-hidden bg-sand">
+                    <div className="h-2 overflow-hidden rounded-full bg-navy/10">
                       <div
                         className="bar-fill h-full bg-amber"
                         style={{

@@ -1,5 +1,6 @@
 "use client";
 
+import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { useEffect, useState } from "react";
 import { DemoBadge } from "@/components/Ui";
 import { AuthorLink } from "@/components/AuthorLink";
@@ -43,56 +44,58 @@ export function NoticeView({ id }: { id: string }) {
   }, [id]);
 
   if (loading) {
-    return <p className="text-muted">Loading notice…</p>;
+    return <p className="p-6 text-muted">Loading notice…</p>;
   }
 
   if (error || !notice) {
     return (
-      <p className="text-muted">
+      <p className="p-6 text-muted">
         Notice not found{error ? `: ${error}` : ""}.
       </p>
     );
   }
 
   return (
-    <article className="max-w-2xl space-y-8">
-      <div>
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <span className="text-xs uppercase tracking-wider text-muted">
-            Notice · {notice.target}
-            {notice.targetDetail ? ` · ${notice.targetDetail}` : ""}
-          </span>
-          <DemoBadge />
-        </div>
-        <h1 className="font-display text-3xl text-navy sm:text-4xl">
-          {notice.title}
-        </h1>
-        <p className="mt-3 text-sm text-muted">
-          Raised by{" "}
-          <AuthorLink anonId={notice.authorAnonId} label={notice.author} /> ·{" "}
-          {notice.createdAt}
-        </p>
-        <p className="mt-6 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-          {notice.description}
-        </p>
-        {notice.mediaUrl ? (
-          <div className="mt-6 overflow-hidden border border-line">
-            <MediaViewer
-              url={notice.mediaUrl}
-              mediaType={(notice.mediaType as MediaType) ?? undefined}
-              alt={notice.title}
-            />
+    <PostDetail category="Notice">
+      <article className="space-y-5">
+        <div>
+          <div className="my-2 flex flex-wrap items-center gap-3">
+            <span className="text-xs font-medium text-muted">
+              {notice.target}
+              {notice.targetDetail ? ` · ${notice.targetDetail}` : ""}
+            </span>
+            <DemoBadge />
           </div>
-        ) : null}
-      </div>
+          <PostTitle>
+            {notice.title}
+          </PostTitle>
+          <p className="mt-3 text-sm text-muted [&_a]:font-semibold [&_a]:text-navy">
+            Raised by{" "}
+            <AuthorLink anonId={notice.authorAnonId} label={notice.author} /> ·{" "}
+            {notice.createdAt}
+          </p>
+          <p className="mt-4 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
+            {notice.description}
+          </p>
+          {notice.mediaUrl ? (
+            <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
+              <MediaViewer
+                url={notice.mediaUrl}
+                mediaType={(notice.mediaType as MediaType) ?? undefined}
+                alt={notice.title}
+              />
+            </div>
+          ) : null}
+        </div>
 
-      <EngageBar
-        targetType="notice"
-        targetId={notice.id}
-        sharePath={`/notice/${notice.id}`}
-        shareTitle={notice.title}
-        shareText={`Notice on Janark: ${notice.title}`}
-      />
-    </article>
+        <EngageBar detail className="border-t border-line pt-2"
+          targetType="notice"
+          targetId={notice.id}
+          sharePath={`/notice/${notice.id}`}
+          shareTitle={notice.title}
+          shareText={`Notice on Janark: ${notice.title}`}
+        />
+      </article>
+    </PostDetail>
   );
 }
