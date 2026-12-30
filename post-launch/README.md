@@ -10,7 +10,7 @@ Use the existing Janark checkout with Node 24, installed workspace dependencies,
 
 Open [Communities](http://localhost:3317/unreleased/communities) or [Events](http://localhost:3317/unreleased/events). For a different port use the same PARTICIPATION_PORT on the launcher and browser test. Use separate browser profiles for different actors. Localhost cookies can be shared across ports. Do not use a profile signed into another Janark server.
 
-The launcher makes a source snapshot under .next, a fresh temporary SQLite store and a local ephemeral MongoDB database. It does not read the application .env, contact SMS providers, apply SQL to an existing store or seed production. The child receives a restricted environment. Each launch gets new salts, a new database, an eight-hour development policy and two synthetic places. Restart to pick up source edits. The preview prints the temporary directory. Keep it private. Stop with Ctrl+C. SQLite and the ignored source snapshot may remain on disk. Never put real personal data here.
+The launcher makes a source snapshot under .next, a fresh temporary SQLite store and a local ephemeral MongoDB database. It does not read the application .env, contact SMS providers, apply SQL to an existing store or seed production. The child receives a restricted environment. Each launch gets new salts, a new database, an eight-hour development policy and two synthetic places. Restart to pick up source edits. The preview prints the temporary directory. Keep it private. Stop with Ctrl+C. Normal shutdown cleans up both the SQLite store and the ignored source snapshot. Forced shutdown can leave either on disk. Never put real personal data here.
 
 On other platforms set MONGOMS_SYSTEM_BINARY to a trusted, locally installed mongod compatible with the existing test runner. Downloads are disabled. JANARK_TEST_MONGO_OFFLINE=1 simulates a Mongo outage. Existing Mongo-only pages may fail in that mode.
 
@@ -65,7 +65,7 @@ Export the current OpenAPI 3.1 preview from the shared module.
 | January migration / capability / auth / moderation / feed / containment / projection suites | 7 / 2 / 1 / 1 / 1 / 6 / 1 tests passed respectively. The initial capability run failed on the disabled response code. The fix retains the original 39-handler assertion and separately verifies six disabled writes. |
 | Telemetry | 40 successful checks. No notification transport is enabled or tested. |
 | Smoke against disposable Mongo | Runner reported 50/50. Four detail cases were marked empty-list skips for demands, reports, issues and proposals. Count 46 exercised, four skipped. |
-| Mongo outage smoke | 47/50 reported, including the same four skips. Three HTTP 500 failures remain on discussions, dashboard and anonymous feed POST. |
+| Mongo outage smoke | 47/50 reported, including the same four skips. The three original HTTP 500 errors were subsequently fixed. With Mongo offline, discussions and dashboard return a typed 503 and anonymous feed POST returns 401. See the dedicated offline check in the [release evidence](../docs/improvement-plan.md#blocker-and-high-priority-evidence--30-december). |
 | TypeScript and focused ESLint | Web typecheck and lint of the participation components and service files passed. No native build, production deployment, screen-reader certification or full accessibility audit. |
 
 Earlier browser attempts exposed a login-dialog selector issue and registration locator mismatch. Both were corrected before the passing runs. Local development uses Next.js Turbopack on localhost. Webpack failed on existing Mongo worker dependencies, and using a numeric hostname caused a portal rewrite loop.
@@ -73,8 +73,33 @@ Earlier browser attempts exposed a login-dialog selector issue and registration 
 ## What still blocks release
 
 - SQL is authoritative. Existing auth, guards and canonical lookup use Prisma. Transactional participation services currently use better-sqlite3 on that same disposable file. Development migrations have checksums and interruption tests, but are outside the production migration chain. Reconcile and review the migration ledger, partial indexes, triggers, writer locking, recovery and production database adapter before any promotion.
-- Event and community management currently use scoped workspace commands. The contract describes the operations, but workspace responses have broad object schemas. Finish per-command DTO validation, generated client parity and stable pagination for every nested queue. Private Mine and join-queue cursors currently slice authorised results in memory.
+- Event and community management currently use scoped workspace commands. The contract describes the operations, but workspace responses have broad object schemas. Finish per-command DTO validation, generated client parity and stable pagination for every nested queue. Mine and join requests now use SQL keyset pagination. Use following=1 on /api/communities/mine for the Following tab. Cursors are opaque and scoped to the account, list, group and filter. Restart at page one after a preview restart. Nested workspace queues still need pagination.
 - The preview supports named reviewers, local hiding and global restrictions. Complete transfer-to-platform custody, deletion and legal-hold handling, rejected membership and application appeals, conflict review, anti-abuse drills and staffed moderation before participation. No real organisation verification service is active.
 - Event safety depends on manual review. Permission and advisory text are organiser-declared. Independent source verification, sensitive registration authorisation and richer update review are outstanding. Keep sensitive registration, notifications, uploads and profiling off. The scheduler implements local expiry only. Validate retention and purge of all derived copies before using real accounts.
 - Geographic discovery uses synthetic places. Complete real hierarchy review, multi-area links and multilingual search. The community feed links eligible SQL records. Mongo-only discussions and full inline engagement integration remain outside this increment.
 - Verify interrupted OTP after a hard reload, full keyboard and assistive technology use, localisation, native applications and outage recovery separately. No public or internal deployment approval is implied.
+
+## Reset and populate the local preview
+
+Stop the previous launcher with Ctrl+C. From the repository root start a new disposable instance, then run the read-only check in a second terminal before adding any other content.
+
+    PARTICIPATION_PORT=3320 node post-launch/dev.mjs --seed
+    PARTICIPATION_PORT=3320 node --test post-launch/seed-preview.test.mjs
+
+Wait for “Preview fixtures ready”. The three synthetic authors use local test numbers 0000000001, 0000000002 and 0000000004 with the displayed development OTP. Each publishes a notice and a discussion, owns a community, hosts an event and joins another author's group and event. The launcher also creates its usual three support identities. Dates are relative to launch and public IDs change each run.
+
+Omit --seed for the baseline preview with only the built-in test identities and places. Both modes create new stores. Normal shutdown removes the launcher's temporary SQLite directory and source snapshot and stops ephemeral MongoDB. A crash or forced shutdown can leave files behind. Seed mode requires local MongoDB support and verifies the launcher's unique snapshot before writing. It cannot target a supplied database URL.
+
+## Discovery redesign
+
+The [verification record and screenshot gallery](../docs/discovery-review.md) covers the four discovery modules. Run the browser check on a fresh seeded preview before running tests that add posts. It overwrites the development screenshots.
+
+    PARTICIPATION_PORT=3320 node post-launch/discovery-check.mjs
+
+Run the existing OTP integration tests on a separate **fresh unseeded launch** after stopping the seeded preview. Those tests publish records, change participation state and use the local verification quota. Do not turn down rate limits to make repeated runs pass.
+
+## Communication preview
+
+Start a fresh disposable instance with `PARTICIPATION_PORT=3320 node post-launch/dev.mjs --seed`. Use the preview's existing local phone verification flow and synthetic accounts. Open /unreleased/messages or /unreleased/notifications. Type @, # or ./notice/bus in the composer. Restart the disposable launcher after schema changes. Do not point the launcher at an existing database.
+
+See [architecture, tests and limitations](../docs/communication-review.md) and [OpenAPI export](communication/openapi.mjs).

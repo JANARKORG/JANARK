@@ -1,3 +1,4 @@
+import { linkedCards } from "@/lib/linked-cards";
 import { linkedAuthors } from "@/lib/identity";
 import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
@@ -5,7 +6,7 @@ import { connectMongo } from "@/lib/mongo";
 import { Discussion, FeedPost } from "@/lib/mongo-models";
 import { prisma } from "@/lib/db";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
-import { guardFail } from "@/lib/http";
+import { guardFail, temporarilyUnavailable } from "@/lib/http";
 import { bumpTopicTrends, recordActivity } from "@/lib/services";
 import { publicAuthorFromVoterKey } from "@/lib/identity";
 import { parseOptionalMedia } from "@/lib/media";
@@ -22,6 +23,14 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 export async function GET(req: Request) {
+  try {
+    return await load(req);
+  } catch (error) {
+    return temporarilyUnavailable("Discussions", error);
+  }
+}
+
+async function load(req: Request) {
   await connectMongo();
   const { searchParams } = new URL(req.url);
   const issueSlug = searchParams.get("issueSlug");
@@ -60,7 +69,6 @@ export async function POST(req: Request) {
   const body = (await req.json()) as Record<string, unknown>;
   const blockedMedia = checkMediaFields(body);
   if (blockedMedia) return blockedMedia;
-  await connectMongo();
   const gate = await guardAnonymousWrite({
     action: "discussion",
     body,
@@ -103,6 +111,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: media.error }, { status: 400 });
   }
 
+  if ((issueSlug && feedPostId) || (!issueSlug && !feedPostId && !title)) {
+    return NextResponse.json({ error: "Choose one parent or provide a discussion title." }, { status: 400 });
+  }
+  const missing = () => NextResponse.json({ error: "Discussion target unavailable." }, { status: 404 });
+  if (issueSlug) {
+    const issue = await prisma.issue.findUnique({ where: { slug: issueSlug }, select: { slug: true } });
+    if (!issue) return missing();
+  }
+  try {
+    await connectMongo();
+    if (feedPostId) {
+      if (!/^[a-f0-9]{24}$/i.test(feedPostId)) return missing();
+      const target = await FeedPost.findById(feedPostId)
+        .select("href refId authorAnonId authorHash").lean();
+      if (!target || !(await linkedCards([target]))(target)) return missing();
+    }
+  } catch (error) {
+    return temporarilyUnavailable("Discussions", error);
+  }
   let linkedFeedId = feedPostId;
   let createdPublicId: string | null = null;
   let createdHref: string | null = null;

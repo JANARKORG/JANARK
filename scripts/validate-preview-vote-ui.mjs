@@ -11,6 +11,18 @@ for (const scenario of ["switch", "logout", "previous choice", "server failure",
       const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();
       page.setDefaultTimeout(6500);
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const waitForIdentity = async () => {
+        const header = page.locator("header").first();
+        if (owner) {
+          await header.locator('summary[aria-label="Account menu"]').waitFor();
+          await header.locator('a[href$="/u/' + owner + '"]').waitFor({state:"attached"});
+        } else {
+          await header.getByText("Log in", {exact:true}).waitFor();
+        }
+        assert.deepEqual(errors, []);
+      };
       const receipt = ["previous choice", "server failure", "missing replay flag", "invalid receipt", "false receipt", "204", "lost response"].includes(scenario);
       let owner = scenario === "guest" ? null : receipt ? "jn-bbbbbbbb" : "jn-aaaaaaaa";
       const delayed = Promise.withResolvers();
@@ -64,7 +76,7 @@ for (const scenario of ["switch", "logout", "previous choice", "server failure",
       await page.goto(origin + "/unreleased/vote/pilot-shade-at-bus-stops");
       const main = page.locator("main").first();
       const saved = main.getByText("Your vote is saved.", {exact:true});
-      await page.locator("header").getByText(owner ?? "Log in", {exact:true}).first().waitFor();
+      await waitForIdentity();
       const submit = main.getByText("Submit vote",{exact:true});
       if (scenario === "guest") {
         await submit.waitFor();
@@ -117,7 +129,7 @@ for (const scenario of ["switch", "logout", "previous choice", "server failure",
       if (scenario === "restore") {
         owner = "jn-bbbbbbbb";
         await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
-        await page.locator("header").getByText(owner,{exact:true}).first().waitFor();
+        await waitForIdentity();
         await submit.waitFor();
         assert.equal(await saved.count(),0);
         return;
@@ -129,7 +141,7 @@ for (const scenario of ["switch", "logout", "previous choice", "server failure",
         if (s) localStorage.setItem("janark_phone_session",JSON.stringify(s));
         else localStorage.removeItem("janark_phone_session");
       }, owner ? session() : null);
-      await page.locator("header").getByText(owner ?? "Log in",{exact:true}).first().waitFor();
+      await waitForIdentity();
       release.resolve();
       await submit.waitFor();
       await page.waitForTimeout(400);

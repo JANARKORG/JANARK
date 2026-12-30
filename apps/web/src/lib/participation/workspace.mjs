@@ -4,8 +4,8 @@ import { resolveAccount } from './participation.mjs';
 import { check,clean,link,draftAction } from './workflow.mjs';
 
 const send=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});
-const active="c.state='active' AND julianday(c.coverageUntil)>julianday('now') AND c.visibility='public'";
-const visible="e.enforcement='visible' AND r.review='approved'";
+const active="julianday(c.approvedAt)<=julianday('now') AND c.state='active' AND julianday(c.coverageUntil)>julianday('now') AND c.visibility='public'";
+const visible="e.enforcement='visible' AND r.review='approved' AND EXISTS (SELECT 1 FROM PhoneIdentity a WHERE a.id=e.organiserId AND (a.anonId=r.organiserLabel OR r.provenance='verified-organisation'))";
 const eventFrom=' FROM CivicEvent e JOIN EventRevision r ON r.eventId=e.id AND r.version=e.approvedVersion ';
 const groupFrom=' FROM Community c JOIN CommunitySlug s ON s.communityId=c.id AND s.current=1 ';
 const eventFields='e.publicId,r.title,r.startsAt,r.endsAt,r.format,e.schedule';
@@ -18,7 +18,7 @@ function scopeOf(tx,id){
   const role=group&&get('SELECT owner,moderator FROM CommunityMembership WHERE communityId=? AND accountId=?',row.id,actor);
   return {row,owner:group?!!role?.owner:row.organiserId===actor,mod:!!role?.moderator,member:!!role};
 }
-function read(tx,id){
+function read(tx,id,preview=false){
   const {get,all,actor,reviewer,kind,group,grants}=tx;
   if(!id){
     const drafts=actor?all(`SELECT id,state,version,data,reason,actor=? AS own FROM ParticipationDraft
@@ -47,12 +47,24 @@ function read(tx,id){
     out.info=get(`SELECT r.demands,r.authorities,r.publicArea,r.guidelines,r.safety,r.accessibility,r.version,
       e.advisory,e.externalSource,e.claimStatus,e.approvalRequired,
       (r.registration AND NOT e.sensitive AND e.schedule='scheduled' AND julianday(r.startsAt)>julianday('now')) AS canRegister`+eventFrom+'WHERE e.id=?',row.id);
-    out.registration=get('SELECT confirmedVersion FROM EventRegistration WHERE eventId=? AND accountId=?',row.id,actor);
+    out.registration=get('SELECT confirmedVersion FROM EventRegistration WHERE eventId=? AND accountId=? AND (holdUntil IS NULL OR holdUntil>CURRENT_TIMESTAMP)',row.id,actor);
     out.pending=!!get('SELECT 1 FROM RegistrationDecision WHERE eventId=? AND accountId=?',row.id,actor);
     out.preferences=all('SELECT kind FROM EventPreference WHERE eventId=? AND accountId=?',row.id,actor).map(x=>x.kind);
-    if(owner&&grants.events.registration)out.queue=all('SELECT id FROM RegistrationDecision WHERE eventId=?',row.id);
+    if(owner&&grants.events.registration){
+      out.queue=out.info.canRegister&&row.approvalRequired
+        ? all('SELECT id FROM RegistrationDecision WHERE eventId=? AND version=? ORDER BY id',row.id,row.approvedVersion)
+        : [];
+    }
     if(grants.bridge)out.links=all('SELECT '+groupFields+',b.state'+groupFrom+
       " JOIN EventCommunity b ON b.communityId=c.id WHERE b.eventId=? AND (b.state='approved' OR (b.state='pending' AND ?)) AND "+active,row.id,+owner);
+  }
+  if(preview){
+    const links=out.links?.filter(l=>l.state==='approved')??[];
+    if(group)return {links,member,places:out.places,following:out.following,
+      request:out.request?.state==='pending'?{state:'pending'}:null,rules:{version:out.rules?.version}};
+    const {publicArea,canRegister,approvalRequired}=out.info;
+    return {links,info:{publicArea,canRegister,approvalRequired},revision:out.revision,
+      registered:Boolean(out.registration),pending:out.pending,preferences:out.preferences,privatePreferences:out.privatePreferences};
   }
   out.entries=all("SELECT id,kind,body,url,createdAt FROM ParticipationEntry WHERE scope=? AND state='visible' ORDER BY rowid DESC LIMIT 100",id)
     .filter(x=>x.kind==='resource'?grants.communities.resources:x.kind==='record'?(group?grants.communities.associations:grants.events.records):true);
@@ -135,7 +147,7 @@ function execute(tx,b){
       check(grants.communities.ownership);
       const offer=get('SELECT * FROM CommunityTransfer WHERE communityId=? AND toAccount=? AND expiresAt>CURRENT_TIMESTAMP',target,actor);
       check(offer,'TRANSFER_EXPIRED',409);
-      run('UPDATE CommunityMembership SET owner=1 WHERE communityId=? AND accountId=?',target,actor);
+      run('UPDATE CommunityMembership SET owner=1,moderator=1 WHERE communityId=? AND accountId=?',target,actor);
       check(run('UPDATE CommunityMembership SET owner=0,moderator=0 WHERE communityId=? AND accountId=? AND owner=1',target,offer.fromAccount).changes);
       run('DELETE FROM CommunityTransfer WHERE communityId=?',target);
     } else     if(action==='rules')run('INSERT INTO CommunityRule SELECT ?,max(version)+1,?,CURRENT_TIMESTAMP FROM CommunityRule WHERE communityId=?',target,clean(b.text,2000),target);
@@ -157,10 +169,11 @@ function execute(tx,b){
   }else{
     check(owner&&grants.events.updates);
     if(['admit','decline'].includes(action)){
-      check(grants.events.registration&&row.schedule==='scheduled'&&!row.sensitive&&Date.parse(row.startsAt)>Date.now());
+      check(grants.events.registration&&row.registration&&row.approvalRequired&&row.schedule==='scheduled'&&!row.sensitive&&Date.parse(row.startsAt)>Date.now());
       const entry=get('SELECT * FROM RegistrationDecision WHERE eventId=? AND id=? AND version=?',target,b.requestId,row.approvedVersion);
       check(entry,'NOT_FOUND',404);
       if(action==='admit'){
+        run('DELETE FROM EventRegistration WHERE eventId=? AND holdUntil<=CURRENT_TIMESTAMP',target);
         check(!row.capacity||get('SELECT count(*) n FROM EventRegistration WHERE eventId=?',target).n<row.capacity,'CAPACITY_REACHED',409);
         run('INSERT INTO EventRegistration(eventId,accountId,confirmedVersion) VALUES(?,?,?)',target,entry.accountId,row.approvedVersion);
       }
@@ -191,7 +204,10 @@ export async function workspaceRoute(req,host){
     const url=new URL(req.url);
     const privacy=url.pathname.endsWith('/privacy');
     const match=url.pathname.replace(/\/privacy$/,'/workspace').match(/^\/api\/(communities|events)\/workspace(?:\/([\w-]{1,100}))?$/);
-    check(match&&!url.search,'NOT_FOUND',404);
+    const cards=url.searchParams.get('cards');
+    const batch=cards && req.method==='GET' && !privacy && !match?.[2] &&
+      [...url.searchParams.keys()].length===1 && /^[\w-]{1,100}(,[\w-]{1,100}){0,11}$/.test(cards);
+    check(match&&(!url.search||batch),'NOT_FOUND',404);
     const [,kind,id]=match;
     const group=kind==='communities';
     const grants=capabilities(context);
@@ -235,17 +251,19 @@ export async function workspaceRoute(req,host){
       }
     }else if(privacy){
       check(actor,'VERIFY_REQUIRED',401);
-      const items=group?all(`SELECT c.publicId,CASE WHEN c.state='active' THEN c.name END name,x.action,x.requestId FROM (
+      const items=group?all(`SELECT c.publicId,CASE WHEN ${active} THEN c.name END name,x.action,x.requestId FROM (
         SELECT communityId,'leave' action,NULL requestId FROM CommunityMembership WHERE accountId=?
         UNION ALL SELECT communityId,'unfollow',NULL FROM CommunityFollow WHERE accountId=?
         UNION ALL SELECT communityId,'cancel',id FROM CommunityJoinRequest WHERE state='pending' AND accountId=?
       ) x JOIN Community c ON c.id=x.communityId`,actor,actor,actor):
-      all(`SELECT e.publicId,CASE WHEN e.enforcement='visible' THEN r.title END name,x.action FROM (
+      all(`SELECT e.publicId,CASE WHEN ${visible} THEN r.title END name,x.action FROM (
         SELECT eventId,'withdraw' action FROM EventRegistration WHERE accountId=?
         UNION SELECT eventId,'withdraw' FROM RegistrationDecision WHERE accountId=?
         UNION SELECT eventId,kind FROM EventPreference WHERE accountId=?
       ) x JOIN CivicEvent e ON x.eventId=e.id LEFT JOIN EventRevision r ON r.eventId=e.id AND r.version=e.approvedVersion`,actor,actor,actor);
       result={items};
+    }else if(batch){
+      result={items:cards.split(',').map(publicId=>({publicId,extra:read(tx,publicId,true)}))};
     }else result=read(tx,id);
     db.exec('COMMIT');started=false;
     if(result.entries){

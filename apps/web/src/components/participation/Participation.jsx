@@ -5,19 +5,17 @@ import {useState,useEffect,useRef} from "react";
 import {useRouter,useSearchParams} from "next/navigation";
 import {portalHref} from "@/lib/paths";
 import {useAuth} from "../AuthModal";
-import {IconCalendar,IconGrid} from "../Icons";
-import communities from "@/lib/participation/communities.json";
-import events from "@/lib/participation/events.json";
+import Directory,{parameters} from "./Directory";
 import Wizard from "./Wizard";
 import Details from "./Details";
 
 const button="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:bg-navy/5";
-export const primary=button+" bg-navy text-white hover:bg-navy-mid";
+export const primary="action";
 export const field="w-full min-w-0 rounded-md border border-line bg-white px-3 py-2 text-base text-navy";
-export const heading="font-display text-2xl text-navy";
+export const heading="text-xl font-semibold text-navy";
 export const when=value=>new Date(value).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"})+" IST";
-export function Button({children,...props}){
-  return <button type="button" className={button} {...props}>{children}</button>
+export function Button({children,className=button,...props}){
+  return <button type="button" className={className} {...props}>{children}</button>
 }
 async function json(url,options={}){
   const response=await fetch(url,{cache:'no-store',...options});
@@ -56,26 +54,36 @@ export default function Participation({kind,path}){
     async function load(){
       setError('');
       const params=new URLSearchParams(search);
-      params.delete('view');params.delete('draft');
+      if(!group&&params.get('view')==='calendar'&&!params.has('month')&&!params.has('date')){
+        params.set('month',new Date(Date.now()+19800000).toISOString().slice(0,7));
+      }
+      params.delete('view');
+      params.delete('draft');
+      const flags=(await get('/api/communities/availability')).actions?.[kind]||{};
       if(privacy)return account?get(base+'/privacy'):{items:[]};
       if(details){
         const item=await get(base+(group?'/by-slug/':'/')+encodeURIComponent(part));
         if(group&&item.slug!==part){router.replace(home+'/'+item.slug+(tab?'/'+tab:''));return}
         const extra=await get(base+'/workspace/'+item.publicId);
         const requests=extra.mod&&tab==='manage'?await get(base+'/'+item.publicId+'/manage/requests?'+params.toString()):null;
-        return {item,extra,requests};
+        return {item,extra,requests,flags};
       }
       if(mine||creating){
         const workspace=await get(base+'/workspace');
+        if(group && params.get('tab')==='following')params.set('following','1');
+        params.delete('tab');
         const own=account&&mine?await get(base+'/mine?'+params.toString()):null;
-        return {workspace,own};
+        return {workspace,own,flags};
       }
-      return await get(base+'?'+params.toString());
+      const listing=await get(base+'?'+parameters(params,group));
+      const ids=listing.items.map(item=>item.publicId);
+      const items=ids.length?(await get(base+'/workspace?cards='+ids.join(','))).items.map((state,i)=>({...listing.items[i],extra:state.extra})):[];
+      return {...listing,items,flags,now:Date.now()};
     }
     load().then(value=>{if(!controller.signal.aborted)setSnapshot({key,data:value})})
       .catch(e=>{if(!controller.signal.aborted)setError(e.message)});
     return ()=>controller.abort();
-  },[key,sessionReady,account,base,creating,details,group,home,identity,mine,part,privacy,router,search,tab]);
+  },[kind,key,sessionReady,account,base,creating,details,group,home,identity,mine,part,privacy,router,search,tab]);
   function requestConfirmation(label,input,route='/workspace',method='POST'){
     const next={label,input,route,method,key:crypto.randomUUID(),page:JSON.stringify([kind,path])};
     if(!account){
@@ -101,23 +109,24 @@ export default function Participation({kind,path}){
   }
   const pending=intent&&intent.account===account&&intent.page===JSON.stringify([kind,path]);
   const title=group?'Communities':'Events';
-  const Icon=group?IconGrid:IconCalendar;
-  return <section className="mx-auto max-w-3xl space-y-5 px-4 py-6 text-navy [overflow-wrap:anywhere] sm:px-7 [&_a:focus-visible]:outline-2 [&_button:focus-visible]:outline-2">
-    <header className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link className="flex items-center gap-2 font-display text-3xl" href={home}><Icon className="h-6 w-6"/>{title}</Link>
-        <Link className={primary} href={home+(group?'/request':'/new')}>{group?'Request community':'Create event'}</Link>
-      </div>
-      <nav aria-label={title} className="flex flex-wrap gap-x-5 gap-y-2 border-b border-line pb-3 text-sm font-semibold">
-        <Link href={home} aria-current={!part?'page':undefined}>Discover</Link>
-        <Link href={home+'/mine'} aria-current={mine?'page':undefined}>My {kind}</Link>
-        <Link href={home+'/privacy'}>Privacy controls</Link>
-        <Link href={portalHref('/explore?view='+kind)} className="text-link">{group?'Browse topics':'Community notices'} →</Link>
-      </nav>
-    </header>
+  const personal=mine&&search.get("tab")===(group?"following":"saved");
+  const calendar=!group&&!part&&search.get("view")==="calendar";
+  const tabs=[["Discover",home,!part&&!calendar],["My "+kind,home+"/mine",mine&&!personal],
+    [group?"Following":"Saved",home+"/mine?tab="+(group?"following":"saved"),personal]];
+  if(!group)tabs.push(["Calendar",home+"?view=calendar",calendar]);
+  return <section className="civic space-y-5" style={part?{maxWidth:880}:undefined}>
+    {part&&!mine?<Link className="inline-flex py-2 text-sm font-semibold" href={home}>← {title}</Link>:<>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div><h1 className="text-3xl font-semibold">{title}</h1>
+        <p className="mt-1 text-sm text-muted">{group?"Connect with citizens. Build stronger communities.":"Discover civic action, public gatherings and community initiatives."}</p></div>
+        {data?.flags?.[group?'requests':'submissions']&&<Link className={primary} href={home+(group?'/request':'/new')}><span aria-hidden>＋</span>{group?'Create community':'Create event'}</Link>}
+      </header>
+      <nav aria-label={title} className="civic-tabs">{tabs.map(([label,href,active])=><Link key={label} href={href} aria-current={active?'page':undefined}>{label}</Link>)}</nav>
+    </>}
+    {process.env.NODE_ENV==="development"&&!part&&<p className="text-xs text-muted">Development preview · Synthetic community and event data</p>}
     {message&&<p role="status" className="rounded-lg bg-cream p-3">{message}</p>}
     {error?<div role="alert">Unavailable — {error}. <Button onClick={()=>setRetry(x=>x+1)}>Retry</Button></div>:
-    !data?<p role="status">Loading {kind}…</p>:
+    !data?<p role="status" className="civic-cover motion-safe:animate-pulse">Loading {kind}…</p>:
     (mine||creating||privacy)&&!account?<Button onClick={()=>openLogin({reason:'manage your '+kind})}>Verify your phone to continue</Button>:
     privacy?<><h1 className={heading}>Private participation controls</h1>
       {!data.items.length&&<p>No actions to withdraw.</p>}
@@ -130,9 +139,10 @@ export default function Participation({kind,path}){
         }}>{action==='saved'||action==='interested'?'Remove '+action:action}</Button>
       </div>)}</>:
     creating?<Wizard key={identity} group={group} confirm={requestConfirmation} draft={data.workspace.drafts.find(d=>d.own&&d.id===search.get('draft'))} places={data.workspace.places}/>:
+    personal?<Personal {...{group,data,home}}/>:
     mine?<Mine {...{data,group,home,confirm:requestConfirmation}}/>:
     details?<Details key={identity} {...{...data,group,home,tab,confirm:requestConfirmation,account}}/>:
-    <Directory {...{data,group,home,search,router}}/>}
+    <Directory {...{data,group,home,search,router,confirm:requestConfirmation}}/>}
     {pending&&data&&<Confirmation {...{intent,busy,commit,message}} close={()=>{setIntent(null);setMessage('')}}/>}
   </section>;
 }
@@ -146,6 +156,7 @@ function Confirmation({intent,busy,commit,message,close}){
   useEffect(()=>{const el=ref.current;el.showModal();return()=>el.close()},[]);
   return <dialog ref={ref} onCancel={close} className="m-auto w-[min(92vw,26rem)] space-y-4 rounded-xl bg-cream p-5 text-navy backdrop:bg-navy/40" aria-labelledby="confirm-action">
     <h2 id="confirm-action" className={heading}>{intent.label}</h2>
+    {intent.input.action==='interested'&&<p>Interest is private. It does not register you for this event.</p>}
     {intent.route.endsWith('/join')&&<p>Membership is private. Your public posts show your Janark ID and may reveal your location or interests.</p>}
     {intent.route.endsWith('/registration')&&intent.method==='PUT'&&<p>Registration is private. It does not imply political affiliation, endorsement, attendance or agreement with every demand.</p>}
     {message&&<p role="status">{message}</p>}
@@ -153,51 +164,19 @@ function Confirmation({intent,busy,commit,message,close}){
   </dialog>;
 }
 
-function Directory({data,group,home,search,router}){
-  const options=group?communities.categories:events.formats;
-  const calendar=!group&&search.get('view')==='calendar';
-  function url(change){
-    const p=new URLSearchParams(search);
-    p.delete('cursor');
-    for(const [k,v] of Object.entries(change))if(v)p.set(k,v);else p.delete(k);
-    return home+'?'+p;
-  }
+function Personal({group,data,home}){
+  const rows=group?data.own.items.filter(i=>i.following):data.workspace.preferences.filter(i=>i.kind==='saved');
   return <>
-    <h1 className={heading}>{group?'Find a community':calendar?'Calendar':'Upcoming and recent events'}</h1>
-    <form key={search.toString()} onSubmit={e=>{e.preventDefault();router.push(url(Object.fromEntries(new FormData(e.currentTarget))))}} className="grid gap-2 sm:grid-cols-2">
-      <input className={field} aria-label="Search" name="q" defaultValue={search.get('q')||''} placeholder={group?'Search name, place or topic':'Search events or purpose'}/>
-      <select className={field} name="category" aria-label="Category" defaultValue={search.get('category')||''}><option value="">All categories</option>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-      {group?<select name="membership" aria-label="Membership" className={field} defaultValue={search.get('membership')||''}><option value="">Any membership</option><option value="open">Open</option><option value="approval">Approval required</option></select>:
-        <input type="date" name="date" aria-label="Event date" className={field} defaultValue={search.get('date')||''}/>}
-      <button className={primary}>Search</button>
-    </form>
-    {!group&&<nav className="flex gap-4 text-link"><Link href={url({view:''})}>Agenda</Link><Link href={url({view:'calendar'})}>Calendar</Link><Link href={url({category:'volunteer'})}>Volunteer</Link></nav>}
-    {calendar&&<Calendar search={search} url={url}/>}
-    {!data.items.length&&<div className="border-y border-line py-7"><p>No matching {group?'communities':'events'} yet.</p><Link className="text-link underline" href={home}>Reset filters</Link></div>}
-    <div className="divide-y divide-line">{data.items.map(item=><Link key={item.publicId} href={home+'/'+(item.slug||item.publicId)} className="block space-y-1 py-5 hover:bg-navy/5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-link">{options[item.category||item.format]} · {group?item.membership:item.schedule}</p>
-      <h2 className={heading}>{item.name||item.title}</h2>
-      {!group&&<p className="text-sm font-semibold">{when(item.startsAt)}</p>}
-      <p className="line-clamp-3">{item.description||item.purpose}</p>
-    </Link>)}</div>
-    {data.nextCursor&&<Link className={button} href={url({cursor:data.nextCursor})}>Next page →</Link>}
-  </>;
-}
-
-function Calendar({search,url}){
-  const [month,setMonth]=useState((search.get('date')||new Date().toISOString()).slice(0,7));
-  const start=new Date(month+'-01T00:00:00Z');
-  const days=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();
-  return <div><input aria-label="Month" className={field} type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}}/>
-    <div className="mt-2 grid grid-cols-7 text-center text-sm">{['Su','Mo','Tu','We','Th','Fr','Sa'].map(x=><span key={x}>{x}</span>)}
-      {Array.from({length:days},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0');return <Link key={date} aria-label={date} style={i===0?{gridColumnStart:start.getUTCDay()+1}:undefined} className={'py-3 hover:bg-amber/20 '+(search.get('date')===date?'bg-navy text-white':'')} href={url({date})}>{i+1}</Link>})}
-    </div></div>;
+    {rows.map(i=><Link key={i.publicId} className="civic-cover block font-semibold" href={home+'/'+(i.slug||i.publicId)}>{i.name||i.title} →</Link>)}
+    {!rows.length&&<p className="civic-cover">{group?"Follow a community to see it here.":"Save an event to revisit it here."} <Link href={home} className="underline">Explore</Link></p>}
+    {group&&data.own.nextCursor&&<Link href={home+'/mine?tab=following&cursor='+data.own.nextCursor}>Next page →</Link>}
+  </>
 }
 
 function Mine({data,group,home,confirm}){
   const {drafts,managed,preferences,cases}=data.workspace;
   return <>
-    <h1 className={heading}>My {group?'communities':'events'}</h1>
+    <Link href={home+"/privacy"} className="text-sm underline">Manage private participation</Link>
     {!data.own.items.length&&!managed.length&&!drafts.length&&!preferences.length&&<p>No activity yet. Browse the directory to get started.</p>}
     {[['Manage',managed],['Participation',data.own.items],['Saved and interested',preferences]].map(([label,rows])=>rows.length>0&&<section key={label}>
       <h2 className={heading}>{label}</h2>{rows.map(r=><Link className="block border-b border-line py-3 text-link" href={home+'/'+(r.slug||r.publicId)+(label==='Manage'?'/manage':'')} key={r.publicId+(r.kind||'')}>

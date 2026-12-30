@@ -30,7 +30,9 @@ for (const [kind,base,param] of [['Community','communities','by-slug/{slug}'],['
   const query = (name,schema=text) => ({name,in:'query',schema});
   paths['/api/'+base] = {get:{
     operationId:'list'+kind+'Cards',
-    parameters:[query('q',{...text,maxLength:120}),query('limit',{type:'integer',minimum:1,maximum:50,default:20}),query('cursor'),query('category'),query(kind==='Community'?'membership':'date')],
+    parameters:[query('q',{...text,maxLength:120}),query('limit',{type:'integer',minimum:1,maximum:50,default:20}),query('cursor'),query('category'),query('place',{...text,maxLength:100}),
+      ...(kind==='Community'?[query('membership'),query('sort',choice(['recent']))]:
+        [query('date'),query('from'),query('until'),query('organiser'),query('registration',choice(['open'])),query('community')])],
     responses:{200:response(kind+'Page'),400:response('Error'),503:response('Error')},
   }};
   paths['/api/'+base+'/'+param] = {get:{
@@ -71,7 +73,7 @@ for(const [path,operationId,properties] of [
   ['events/mine','myRegistrations',{publicId:text,title:text,startsAt:text,schedule:text}],
   ['communities/{publicId}/manage/requests','joinRequests',{requestId:text,anonId:text,ruleVersion:version}]
 ]) {
-  paths['/api/'+path]={get:{operationId,security:session,parameters:[...params(path),{in:'query',name:'cursor',schema:text},{in:'query',name:'limit',schema:{type:'integer',minimum:1,maximum:50}}],
+  paths['/api/'+path]={get:{operationId,security:session,parameters:[...params(path),...(operationId==='myCommunities'?[{in:'query',name:'following',schema:{type:'string',const:'1'}}]:[]),{in:'query',name:'cursor',schema:text},{in:'query',name:'limit',schema:{type:'integer',minimum:1,maximum:50}}],
     responses:{200:{description:'Private view',content:json(object({items:{type:'array',items:object(properties)},nextCursor:{type:['string','null']}}))},default:privateError}}};
 }
 const id={type:'string',pattern:'^[a-zA-Z0-9_-]{1,100}$'};
@@ -105,14 +107,14 @@ for(const kind of ['communities','events']){
   if(!group)operations.push(actionBody('removePreference',{id,text:choice(['saved','interested'])}));
   const responses={200:workspaceResult,default:privateError};
   paths[root+'/workspace']={
-    get:{operationId:kind+'Workspace',responses},
+    get:{operationId:kind+'Workspace',parameters:[{in:'query',name:'cards',schema:{type:'string',pattern:'^[a-zA-Z0-9_-]{1,100}(,[a-zA-Z0-9_-]{1,100}){0,11}$'}}],responses},
     post:{operationId:kind+'Command',security:session,parameters:[{name:'Idempotency-Key',in:'header',required:true,schema:{type:'string',pattern:'^[a-zA-Z0-9_-]{16,100}$'}}],
       requestBody:{required:true,content:json({oneOf:operations})},responses}
   };
   paths[root+'/workspace/{publicId}']={get:{operationId:kind+'DetailState',parameters:params('{publicId}'),responses}};
   paths[root+'/privacy']={get:{operationId:kind+'PrivacyControls',security:session,responses}};
 }
-paths['/api/communities/availability']={get:{operationId:'developmentAvailability',responses:{200:{description:'Current local exposure',content:json(object({communities:{type:'boolean'},events:{type:'boolean'},expiresAt:text}))},default:privateError}}};
+paths['/api/communities/availability']={get:{operationId:'developmentAvailability',responses:{200:{description:'Current local exposure',content:json(object({communities:{type:'boolean'},events:{type:'boolean'},expiresAt:text,registry:{type:"boolean"},exits:{type:'boolean'},actions:{type:'object'}}))},default:privateError}}};
 export const contract = {openapi:'3.1.0',info:{title:'Janark participation previews',version:'0.2.0'},paths,components:{schemas,securitySchemes:{session:{type:'apiKey',in:'cookie',name:'janark_sid'}}}};
 
 // Only call after the SQL visibility and publication checks. Discard every

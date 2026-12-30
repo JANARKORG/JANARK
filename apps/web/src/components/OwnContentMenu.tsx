@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "./communication/Editor";
 import { useState } from "react";
 import { useAuth } from "@/components/AuthModal";
 import { ownsByAnonId } from "@/lib/ownership";
@@ -136,12 +137,14 @@ export function OwnContentMenu({
         </div>
       ) : (
         <div className="space-y-3 rounded-xl border border-line bg-cream/40 p-4">
-          {Object.keys(fields).map((key) => (
+          {Object.keys(fields).map((key) => {
+            const Input=["body","summary","description","caption"].includes(key)?Editor:"textarea";
+            return (
             <label key={key} className="block">
               <span className="text-xs text-muted">
                 {labels[key] ?? key}
               </span>
-              <textarea
+              <Input
                 rows={key === "title" || key === "ask" ? 2 : 5}
                 value={draft[key] ?? ""}
                 onChange={(e) =>
@@ -150,7 +153,7 @@ export function OwnContentMenu({
                 className="mt-1 w-full border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-amber"
               />
             </label>
-          ))}
+          )})}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"

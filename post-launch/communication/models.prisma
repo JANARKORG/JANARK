@@ -1,0 +1,108 @@
+model CommAccess {
+  seq           Int           @id @default(autoincrement())
+  report        String
+  reviewer      String
+  at            Int
+  PhoneIdentity PhoneIdentity @relation(fields: [reviewer], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  CommReport    CommReport    @relation(fields: [report], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model CommAlert {
+  seq                                              Int           @id @default(autoincrement())
+  recipient                                        String
+  actor                                            String
+  kind                                             String
+  source                                           String
+  target                                           String
+  created                                          Int
+  seen                                             Int           @default(0)
+  PhoneIdentity_CommAlert_actorToPhoneIdentity     PhoneIdentity @relation("CommAlert_actorToPhoneIdentity", fields: [actor], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  PhoneIdentity_CommAlert_recipientToPhoneIdentity PhoneIdentity @relation("CommAlert_recipientToPhoneIdentity", fields: [recipient], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recipient, actor, kind, source, target], map: "sqlite_autoindex_CommAlert_1")
+  @@index([recipient, seq], map: "CommAlerts")
+}
+
+model CommBlock {
+  account                                        String
+  peer                                           String
+  PhoneIdentity_CommBlock_peerToPhoneIdentity    PhoneIdentity @relation("CommBlock_peerToPhoneIdentity", fields: [peer], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  PhoneIdentity_CommBlock_accountToPhoneIdentity PhoneIdentity @relation("CommBlock_accountToPhoneIdentity", fields: [account], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([account, peer])
+}
+
+model CommLink {
+  source   String
+  revision String
+  position Int
+  target   String
+
+  @@id([source, position])
+  @@index([target, source], map: "CommInbound")
+}
+
+model CommMessage {
+  seq        Int          @id @default(autoincrement())
+  id         String       @unique(map: "sqlite_autoindex_CommMessage_1")
+  thread     String
+  author     String
+  retry      String
+  sealed     String
+  sent       Int
+  CommSeat   CommSeat     @relation(fields: [thread, author], references: [thread, account], onDelete: NoAction, onUpdate: NoAction)
+  CommReport CommReport[]
+
+  @@unique([author, retry], map: "sqlite_autoindex_CommMessage_2")
+  @@index([author, sent], map: "CommRate")
+  @@index([thread, seq], map: "CommHistory")
+}
+
+model CommPending {
+  source String @id
+}
+
+model CommPolicy {
+  account       String        @id
+  requests      String        @default("eligible")
+  alerts        Int           @default(1)
+  citations     Int           @default(1)
+  PhoneIdentity PhoneIdentity @relation(fields: [account], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model CommReport {
+  id            String        @id
+  message       String
+  reporter      String
+  reason        String
+  created       Int
+  CommAccess    CommAccess[]
+  PhoneIdentity PhoneIdentity @relation(fields: [reporter], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  CommMessage   CommMessage   @relation(fields: [message], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([message, reporter], map: "sqlite_autoindex_CommReport_2")
+}
+
+model CommSeat {
+  thread        String
+  account       String
+  muted         Int           @default(0)
+  archived      Int           @default(0)
+  seen          Int           @default(0)
+  CommMessage   CommMessage[]
+  PhoneIdentity PhoneIdentity @relation(fields: [account], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  CommThread    CommThread    @relation(fields: [thread], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([thread, account])
+  @@index([account, thread], map: "CommInbox")
+}
+
+model CommThread {
+  id                                                String        @id
+  sender                                            String
+  recipient                                         String
+  state                                             String        @default("pending")
+  CommSeat                                          CommSeat[]
+  PhoneIdentity_CommThread_recipientToPhoneIdentity PhoneIdentity @relation("CommThread_recipientToPhoneIdentity", fields: [recipient], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  PhoneIdentity_CommThread_senderToPhoneIdentity    PhoneIdentity @relation("CommThread_senderToPhoneIdentity", fields: [sender], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}

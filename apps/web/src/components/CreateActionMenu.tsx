@@ -109,7 +109,7 @@ export function CreateActionMenu() {
   }
 
   // Coming-soon homepage has no portal chrome
-  if (pathname === "/") return null;
+  if (pathname === "/" || /\/(communities|events|explore|settings|donate|messages|notifications)(\/|$)/.test(pathname)) return null;
 
   // Focused create flow — don't compete with the composer
   if (

@@ -1,4 +1,5 @@
 "use client";
+import { Editor } from "@/components/communication/Editor";
 import {useState} from 'react';
 import {field,heading,Button,primary} from './Participation';
 import catalogue from '@/lib/participation/communities.json';
@@ -18,13 +19,14 @@ export default function Wizard({group,confirm,draft,places}){
         ...(name==='format'?{registration:'none'}:{})}));
     }};
     return <label key={name} className="block space-y-1"><span className="text-sm font-semibold">{label}{optional?' (optional)':''}</span>
-      {options==='long'?<textarea {...attrs} rows={4}/>:typeof options==='object'?<select {...attrs}>
+      {options==='long'?['purpose','description'].includes(name)?<Editor {...attrs} rows={4}/>:<textarea {...attrs} rows={4}/>:typeof options==='object'?<select {...attrs}>
         {Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>:<input {...attrs} type={options||'text'}/>}
     </label>;
   }
   const choices=a=>Object.fromEntries(a.map(k=>[k,k.replaceAll('-',' ')]));
   function action(action){confirm(action==='submit'?'Submit for independent review':'Save this draft',{action,id:draft?.id,version:draft?.version,data:values,confirmed:true})}
   return <form className="space-y-4" onSubmit={e=>{e.preventDefault();if(step<2)setStep(step+1);else action('submit')}}>
+    <p className="text-sm text-muted">An independent reviewer checks your submission before it becomes public.</p>
     <p className="text-xs uppercase tracking-widest">Step {step+1} of 3</p>
     <h1 className={heading}>{['Basics',group?'Membership and rules':'Participation and safety','Review your submission'][step]}</h1>
     {step===0&&(group?<>{control('name','Community name')}{control('description','Description','long')}

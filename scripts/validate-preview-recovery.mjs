@@ -128,3 +128,23 @@ test("failed refresh preserves the current filter and the last good list", () =>
   assert.equal(await search.inputValue(), "bench");
   assert.ok(await result.isVisible());
 }));
+
+test("Pulse retries blank and malformed responses without presenting false totals", () => preview(async (page, main) => {
+  let attempts = 0;
+  await page.route("**/api/dashboard*", route => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({status:503, body:""});
+    if (attempts === 2) return route.fulfill({json:{}});
+    return route.continue();
+  });
+  await page.goto(origin + "/unreleased/dashboard");
+  const retry = main.getByRole("button", {name:"Retry",exact:true});
+  await main.getByText(/Pulse is temporarily unavailable/).waitFor();
+  assert.doesNotMatch(await main.innerText(), /No signal|Unexpected end|NaN/);
+  await retry.click();
+  await page.waitForFunction(() => document.querySelector("main [role=alert] button:enabled"));
+  assert.equal(attempts,2);
+  await retry.click();
+  await main.getByText("Current users",{exact:true}).waitFor();
+  assert.equal(await retry.count(),0);
+}));

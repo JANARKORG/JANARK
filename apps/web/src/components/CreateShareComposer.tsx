@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -301,7 +302,7 @@ function DraftComposer() {
 
       <CreateSpacer />
 
-      <textarea
+      <Editor
         ref={captionRef}
         rows={4}
         value={draft.caption}

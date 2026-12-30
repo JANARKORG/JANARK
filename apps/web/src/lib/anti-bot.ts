@@ -276,6 +276,13 @@ export async function guardAnonymousWrite(
     }
     const phone = await assertAnonymousPhone(phoneHash);
     if (!phone.ok) return phone;
+    if (process.env.NODE_ENV === "development" && process.env.JANARK_PARTICIPATION_DIR &&
+        /^(?:issue-create|discussion|engage-comment|(?:comment|feed)-edit|(?:share|notice|report|proposal|demand|meme)-(?:edit|create))$/.test(action)) {
+      const {validatePublication} = await import("./communication/host");
+      if (!await validatePublication(req,body)) {
+        return {ok:false,status:400,error:"Check your references. A target is unavailable or the reference limit was reached."};
+      }
+    }
     return { ok: true, voterKey: phoneHash };
   }
 

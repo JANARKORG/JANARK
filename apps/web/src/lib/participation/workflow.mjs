@@ -67,6 +67,7 @@ export function draftAction(tx,body){
   const internal=randomUUID();
   if(group){
     const slug=clean(body.slug,64);
+    check(!slug.toLowerCase().startsWith('jn-'),'RESERVED_HANDLE',400);
     check(!get('SELECT 1 FROM CommunitySlug WHERE slug=?',slug),'SLUG_TAKEN',409);
     run(`INSERT INTO Community(id,publicId,name,description,purpose,category,scope,membership,state,approvedAt,coverageUntil,provenance)
       VALUES(?,?,?,?,?,?,?,?,'active',CURRENT_TIMESTAMP,datetime('now','+1 day'),?)`,

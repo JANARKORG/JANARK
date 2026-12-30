@@ -7,7 +7,7 @@ import { FeedPost, Trend } from "@/lib/mongo-models";
 import { prisma } from "@/lib/db";
 import { bumpTopicTrends, recordActivity } from "@/lib/services";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
-import { guardFail, liveJson } from "@/lib/http";
+import { guardFail, liveJson, temporarilyUnavailable } from "@/lib/http";
 import {
   buildFeedTags,
   collectTopicHashtags,
@@ -611,7 +611,6 @@ export async function POST(req: Request) {
   const body = (await req.json()) as Record<string, unknown>;
   const blockedMedia = checkMediaFields(body);
   if (blockedMedia) return blockedMedia;
-  await connectMongo();
   const gate = await guardAnonymousWrite({
     action: "feed-post",
     body,
@@ -648,6 +647,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  try {
+    await connectMongo();
+  } catch (error) {
+    return temporarilyUnavailable("Feed", error);
+  }
   const topics = collectTopicHashtags({
     hashtags: body.hashtags ?? body.tags,
     texts: [title, excerpt, typeof body.body === "string" ? body.body : ""],
@@ -704,7 +708,6 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const paused = requireCapability("reactions");
   if (paused) return paused;
-  await connectMongo();
   const body = (await req.json()) as Record<string, unknown>;
   const gate = await guardAnonymousWrite({
     action: "feed-boost",
@@ -722,6 +725,11 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "id required" }, { status: 400 });
   }
 
+  try {
+    await connectMongo();
+  } catch (error) {
+    return temporarilyUnavailable("Feed", error);
+  }
   // One boost per verified citizen — prevent vote inflation
   const existing = await prisma.engagementVote.findUnique({
     where: {

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "flags": {
+    "user":true,"community":true,"reference":true,"tag":true,"previews":true,"backlinks":true,
+    "notifications":true,"referenceAlerts":true,"messages":true,"requests":true,"polling":true,
+    "browserPush":false,"nativePush":false,"groupMessaging":false,"attachments":false
+  },
+  "limits":{"mentions":5,"references":12,"suggestions":8,"queriesPerMinute":90,"requestsPerDay":8,"messagesPerHour":100,"alertsPerHour":60}
+}

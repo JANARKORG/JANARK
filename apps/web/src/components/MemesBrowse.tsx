@@ -4,6 +4,10 @@ import { usePublicList } from "./usePublicList";
 import { useState } from "react";
 import Link from "next/link";
 import { MemeCard, type MemeCardData } from "@/components/MemeCard";
+import {
+  FeedAdBreak,
+  useFeedAdBreakIndexes,
+} from "@/components/ads/FeedAdBreak";
 import { portalHref } from "@/lib/paths";
 
 export function MemesBrowse() {
@@ -13,6 +17,7 @@ export function MemesBrowse() {
   if (q.trim()) params.set("q", q.trim());
   const { items: memes, loading, failure } = usePublicList<MemeCardData>("/api/memes?" + params, "memes");
 
+  const adBreaks = useFeedAdBreakIndexes(memes.length, `${sort}|${q}`);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
@@ -66,8 +71,9 @@ export function MemesBrowse() {
         </div>
       ) : (
         <div className="mt-4">
-          {memes.map((m) => (
+          {memes.map((m, index) => (
             <div key={m.id}>
+              <FeedAdBreak index={index} breakIndexes={adBreaks} />
               <MemeCard meme={m} onTagClick={(tag) => setQ(tag)} />
             </div>
           ))}

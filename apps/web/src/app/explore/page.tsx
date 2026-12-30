@@ -1,8 +1,10 @@
 "use client";
 
+import PublicDirectory from "@/components/participation/PublicDirectory";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { HomeTrending } from "@/components/HomeTrending";
 import { usePublicList } from "@/components/usePublicList";
 import { portalHref } from "@/lib/paths";
@@ -24,43 +26,6 @@ function Tabs({ options, active }: { options: string[][]; active: number }) {
   );
 }
 
-function Communities() {
-  const { items, failure, loading } = usePublicList<{ tag: string; count: number }>("/api/hashtags", "hashtags");
-  return <>
-    <h1 className={heading}>Communities</h1>
-    <p className={intro}>Explore public conversations by topic.</p>
-    <Link href={portalHref("/voices")} className="text-sm text-link underline">Meet contributors →</Link>
-    {failure}
-    {loading ? <p role="status">Loading topics…</p> : !failure && !items.length && <p>No public topics yet.</p>}
-    {items.map(t => (
-      <Link key={t.tag} className={row} href={portalHref("/?tag=" + encodeURIComponent(t.tag))}>
-        #{t.tag} <span className="text-sm text-muted">· {t.count} {t.count === 1 ? "post" : "posts"}</span>
-      </Link>
-    ))}
-  </>;
-}
-
-function Notices({ news, volunteer }: { news: boolean; volunteer: boolean }) {
-  const { items, failure, loading } = usePublicList<{ id: string; title: string; description?: string }>("/api/notices", "notices");
-  const pattern = volunteer ? /\bvolunteer(s|ing)?\b/i : /\b(events?|meetings?|meetups?|workshops?|rall(y|ies)|drives?|hearings?|webinars?)\b/i;
-  const matches = items.filter(n => news || pattern.test(n.title + " " + (n.description ?? "")));
-  return <>
-    <h1 className={heading}>{news ? "Civic News" : "Events"}</h1>
-    {!news && <Tabs active={volunteer ? 1 : 0} options={[["Events", "?view=events"], ["Volunteer", "?view=events&tab=volunteer"]]} />}
-    <p className={intro}>{news ? "Latest community notices. These are citizen posts, not official announcements." :
-      `Recent notices mentioning ${volunteer ? "volunteering" : "events or meetings"}. Check dates and details with organisers.`}</p>
-    <Link className="text-sm text-link underline" href={portalHref("/notice/new")}>Raise a notice →</Link>
-    {failure}
-    {loading ? <p role="status">Loading notices…</p> : !failure && !matches.length && <p className="mt-6">No matching notices yet.</p>}
-    {matches.map(n => (
-      <Link className={row} key={n.id} href={portalHref("/notice/" + n.id)}>
-        <span className="font-display text-xl">{n.title}</span>
-        <span className="mt-1 line-clamp-2 text-sm text-muted">{n.description}</span>
-      </Link>
-    ))}
-  </>;
-}
-
 type Petition = { id: string; title: string; target: string; targetDetail?: string; status: string; supportCount: number };
 
 function PetitionDirectory({ impact }: { impact: boolean }) {
@@ -80,10 +45,28 @@ function PetitionDirectory({ impact }: { impact: boolean }) {
   </>;
 }
 
+function LegacyModule({kind,volunteer}:{kind:string;volunteer:boolean}){
+  const router=useRouter();
+  const [off,setOff]=useState(false);
+  useEffect(()=>{
+    const c=new AbortController();
+    fetch("/api/communities/availability",{signal:c.signal}).then(r=>r.json()).then(data=>{
+      if(c.signal.aborted)return;
+      if(data[kind])router.replace(portalHref("/"+kind+(volunteer?"?category=volunteer":"")));
+      else setOff(true);
+    }).catch(()=>{if(!c.signal.aborted)setOff(true)});
+    return ()=>c.abort();
+  },[router,kind,volunteer]);
+  return <p className="p-6" role="status">{off?"This directory is unavailable.":"Opening directory…"}</p>
+}
+
 function Explore() {
   const params = useSearchParams();
   const view = params.get("view");
   const tab = params.get("tab");
+  if (view === "news" || view === "institutions") return process.env.NODE_ENV==="development"
+    ? <PublicDirectory news={view==="news"}/> : <p className="p-6">This directory is not available yet.</p>;
+  if(view==="communities"||view==="events")return <LegacyModule kind={view} volunteer={tab==="volunteer"}/>;
   const browsing = !["communities", "events", "news", "institutions", "impact"].includes(view ?? "");
   return <>
     <div className="mx-auto max-w-[860px] px-4 pt-6 text-navy sm:px-7">
@@ -91,22 +74,10 @@ function Explore() {
         <h1 className={heading}>Explore</h1>
         <Tabs active={tab === "near" ? 0 : 1} options={[["Near you", "?tab=near"], ["Trending", ""]]} />
       </>}
-      {view === "communities" && <Communities />}
-      {(view === "events" || view === "news") && <Notices news={view === "news"} volunteer={tab === "volunteer"} />}
       {view === "impact" && <>
         <Link className="text-sm text-link" href={portalHref("/dashboard")}>← Janark Pulse</Link>
         <h1 className={heading}>Impact Tracker</h1>
         <PetitionDirectory impact />
-      </>}
-      {view === "institutions" && <>
-        <h1 className={heading}>Public Institutions</h1>
-        <Tabs active={tab === "resources" ? 1 : 0} options={[["Institutions", "?view=institutions"], ["Citizen Resources", "?view=institutions&tab=resources"]]} />
-        {tab === "resources" ? <>
-          <Link className={row} href={portalHref("/issues")}>Find an existing issue</Link>
-          <Link className={row} href={portalHref("/reports")}>Browse and file civic reports</Link>
-          <Link className={row} href={portalHref("/petitions")}>Find or start a petition</Link>
-          <Link className={row} href={portalHref("/terms")}>Read the participation terms</Link>
-        </> : <PetitionDirectory impact={false} />}
       </>}
     </div>
     {browsing && <HomeTrending />}

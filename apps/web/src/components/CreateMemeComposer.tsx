@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useCreateDraft } from "./useCreateDraft";
@@ -108,7 +109,7 @@ function MemeDraft() {
         className={createQuietInputClass}
         maxLength={120}
       />
-      <textarea
+      <Editor
         value={caption}
         onChange={(e) => patch({ caption: e.target.value })}
         placeholder="Caption (optional)"

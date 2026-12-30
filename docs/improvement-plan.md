@@ -1,8 +1,10 @@
 # Janark improvement plan
 
-**Working-tree audit · 29 December 2026 · Baseline `9435b86` · Pilot target 19 January 2027 · Public decision 26 January 2027**
+**Master roadmap · 30 December 2026 · Working tree at `d5a3baf` · Original audit `9435b86` · Pilot target 19 January 2027 · Public decision 26 January 2027**
 
-[Remaining work](#remaining-work) · [Pilot blockers](#pilot-blockers-in-execution-order) · [Ticket status](#ticket-status) · [Deferred work](#deferred-work-and-release-conditions) · [Verification record](#verification-record) · [Sign-off](#gono-go-checklist)
+[Full scope](#consolidated-scope-and-delivery-order) · [Reliability](#reliability-and-data-integrity) · [Web](#web-experience-and-regression-scope) · [Communities and Events](#communities-and-events) · [Discovery](#discovery-news-and-public-institutions) · [Communication](#mentions-civic-references-notifications-and-messaging) · [Funding](#support-donations-and-advertising) · [39 issues](#four-pass-issue-register) · [Additional gaps](#additional-findings-and-acceptance-gaps) · [QA](#consolidated-verification-and-handoff)
+
+[January work](#remaining-work) · [Pilot blockers](#pilot-blockers-in-execution-order) · [Ticket status](#ticket-status) · [Deferred work](#deferred-work-and-release-conditions) · [Verification record](#verification-record) · [Sign-off](#gono-go-checklist)
 
 ## One-page release brief
 
@@ -28,11 +30,231 @@
 
 [Findings](#findings) · [Execution](#execution) · [Tickets](#engineering-tickets) · [Configuration](#configuration-contract) · [Authorization](#authorization-and-abuse) · [Compliance](#operator-and-counsel-review) · [P0](#launch-work) · [P1](#citizen-journeys) · [Media and search](#media-and-search-delivery-plan) · [P2](#civic-records-and-outcomes) · [Release](#verification-and-release) · [After launch](#after-launch) · [Decisions](#open-decisions)
 
+## Consolidated scope and delivery order
+
+**30 December 2026 · Decision register for the whole product.** Use this document to assign work and decide what can ship. The detailed January tickets, migration procedures, media and search milestones, acceptance tests and rollback instructions remain below. The identifiers in this section add the later work. Other documents and screenshots are supporting evidence. When an earlier proposal conflicts with this register, follow the most recent recorded decision here.
+
+**Status key.** Local means implemented or observed on a development build. Verify means repeat on the identified release candidate and record evidence. Build means an engineering gap remains. Hold means a separate decision is required before exposure. A row may contain both working behavior and remaining work. Owners are accountable roles awaiting assignment. None of the dates below authorises deployment.
+
+### Portfolio sequence
+
+| Priority and timing | Decision and work to assign | Dependency and stop condition |
+|---|---|---|
+| P0 now · release lead | Record candidate SHA, reviewed working-tree changes, deployment inventory, named owners and deputies. Execute [pilot blockers](#pilot-blockers-in-execution-order) and OPS-1 to OPS-3 below. | No public writes until the applicable [checklist](#gono-go-checklist) passes. Do not include preview migrations or test grants. |
+| P0 Week 1 · data, identity, trust | C1–C7 and D1–D3 in [execution order](#weekly-critical-path). Establish actual schema and history before consent or ballot backfills. Start identity isolation, provider checks and moderation coverage in parallel. | No destructive sync, clearing, fabricated history or demo data on real stores. Keep unproven actions off. |
+| P0 Week 2 · API and clients | Prove the narrow text report → receipt → flag → review journey during dependency failure. Test direct calls and old clients. | A miss cuts both ranking and Pulse experiments immediately. Also defer new write surfaces, media, languages and unfinished clients. Never cut integrity work. |
+| P0 Weeks 3–4 · QA and operations | Freeze scope, rerun QA-1 through QA-4 for included surfaces, prove rollback, then make separate pilot and public decisions. | Missing coverage, an unowned gate or failed rehearsal means hold. Restrict unavailable clients and operations on the server. |
+| P1 first 30 days · core product | Stabilise, finish deferred P0, P1.1 and P1.7 first. Confirm P1.8 and P1.9 operating obligations. UI and data fixes below inherit P0 whenever they expose private data, corrupt evidence or block complaints. | D4, M1–M5 and search S1–S2 require dedicated capacity under the [existing schedule](#media-and-search-delivery-plan). |
+| P2 next quarter · independently reviewed increments | Continue P1.2–P1.4, P2.1–P2.3 and the product workstreams below. Propose one limited cohort per ready module. Assess P1.5 and P1.6 separately. | Complete shared prerequisites first. Separate decisions for Communities, Events, their bridge, discovery publications and communication. No promise that all fit one quarter. |
+| P3 evidence or approval triggered | Use [scale triggers](#after-launch) for infrastructure. Review COM-7 and FUND-2 separately. | No automatic expansion, payment collection, native release or external service purchase. |
+
+Preview engineering can continue on synthetic data. For each row record owner, deputy, dependency, estimate, planned cohort, candidate and policy versions, test evidence, open defects, fallback and sign-off date. Reopen the row after a schema, policy or permission change. Do not transfer a local pass to a later build without rerunning the affected tests.
+
+### Reliability and data integrity
+
+| ID · owner · state | Remaining scope | Acceptance and fallback |
+|---|---|---|
+| OPS-1 · operations · verify | Inventory SQLite files, Mongo instances and volumes, recovery copies, uploads, indexes, caches, logs, backups and abandoned preview snapshots. Identify which are authoritative, derived or disposable. Record ownership, retention and approved disposal. Confirm one intended local launcher and isolate its cookies, ports, keys and temporary paths. | Prove reset and reseeding only on a fresh disposable target. Synthetic authors, posts, groups and events must resolve to each other. Verify shutdown cleanup and crash recovery. Never infer permission to erase shared disks or historical records from a previous test reset. |
+| OPS-2 · API · local fix, verify recovery | The three startup outage errors now return controlled responses. Exercise Mongo unavailable at startup, mid-request, reconnect and recovery. Check Prisma client generation, stale selectors, missing or invalid topicTagsJson, empty JSON, 429 and corrupted responses on feed, profile and engagement routes. | No uncaught 500 or false success. Use authorised SQL results when complete enough, mark partial coverage, otherwise return a typed retryable failure. Keep authentication errors distinct. Replay once, compare counts and IDs, prove no duplicate or silently lost post. Hold affected actions if degraded behavior is unsafe. |
+| OPS-3 · data and privacy · verify | Repeat [profile integrity](#profile-and-post-integrity) after import, moderation, account changes and restoration. Audit every public author, comment, profile, suggestion, carousel, reaction and engagement target. Reconcile SQL, Mongo, media and eventual search by canonical public ID. Preserve legitimate anonymous or institutional content under its actual attribution rules. | Follow every suggestion to a profile and each post back to its author. Quarantine ambiguous links for review. Never invent an owner, silently relink by display name or count missing discussions as zero. A transient failure must not flash a false missing-profile screen. |
+| OPS-4 · API and data · build | Extend the visibility-aware resolver and D4 to comments, profiles, discovery, mentions, notification links, groups and events. Version edits and tombstones. Give each consumer independent retries, dead-letter inspection, lag alarms, idempotent repair and rebuild. | Reorder, duplicate and lose deliveries during a restriction and restore. No stale preview, search result, count, alert or attachment may reveal restricted data. Pause the failing consumer independently. |
+| OPS-5 · platform · build | Compare production Next.js builds with the Turbopack preview. Resolve the recorded Webpack Mongo worker dependency failure and numeric-host rewrite loop. Verify canonical host, cookies, redirects, base path, HTTPS proxy and deep links. Recount and resolve or explicitly disposition the earlier 47 lint warnings. | Clean install, build, restart and direct navigation on the supported runtime. No hydration error, rewrite loop, stale Prisma client or accidental localhost grant. Keep unsupported hosts closed. |
+
+### Web experience and regression scope
+
+Preserve the three-column desktop shell and responsive alternatives, existing routes, login return paths, editorial type and navy, ivory and gold identity. The following are acceptance requirements for the current designs and remaining gaps. Verify each against real API shapes using synthetic records. Do not invent counts or controls.
+
+| ID · web and design | Scope to finish or verify | Completion test |
+|---|---|---|
+| UX-1 · shell and brand | Check the wider central feed against the original 15–20% design target without squeezing controls. Keep the logo as Home, omit the redundant Discover/Home/Explore block and header wordmark, preserve direct Explore routes and compact abt. and t&c links. Check drawer, selected states, sticky filters, floating create action and logged-in header icons. | At normal zoom, 200% zoom and narrow widths, navigation, menus and safe areas never cover primary actions. Run [brand checks](#janarknlogo-rollout), including three-person main logo, transparent blue fallback artwork and RGBA favicon decoding. |
+| UX-2 · feed and detail | Verify reports, petitions, votes, issues, discussions, notices, memes and community shares. Check author, place, time, type, title, media, tags, engagement and related records. Keep support, reaction, sharing, reporting and four eligible follow-up actions functional. | Compare list, detail, profile and shared URL for each type. Exercise missing media, long titles, deleted links, permission loss, empty results and slow data. Preserve context through login, Back and refresh. |
+| UX-3 · profiles and Rising Voices | Verify default, changeable CartoonSet avatars, permitted assets and attribution, no circular frame, one bold anonymous ID next to the avatar, optional highlight controls, privacy copy, membership and the posts, followers, following and reactions strip. Verify activity tabs and category-specific empty states. | Check new and existing accounts, failed image loads and stale counts. Show three eligible voices where available, each with up to three genuinely ranked posts, consistent thumbnails or full-width text, compact side navigation, swipe and keyboard controls. Follow must work separately from post links and survive login. |
+| UX-4 · discussion | Check compact composer, anonymous identity, GIF controls, terms acceptance, pending and sent states, counts, supported sorting, pagination, vote states, inline replies, connectors, report menu and moderation. | Exercise nested long replies at 320 px, interrupted posting, deleted parent, duplicate submit, loading and empty versus failed reads. Keep terms enforced server-side and never show unsupported sort or reply behavior. |
+| UX-5 · discovery rail | Retain useful trending topics with accurate activity and post counts. Keep duplicate Contributors and Discover people blocks removed. Preserve the two compact right-rail preview placements subject to FUND-1. | Test long tags, no eligible data, collapsed rails and private pages. Display only verified indicators. No duplicate people module or ad layout shift. |
+
+### Communities and Events
+
+**Local baseline.** The Next.js preview includes independent directories, applications, reviews, membership, organiser workflows, registration, private saves, management, reporting, ownership transfer and optional event links. Development approval covers isolated work. Prior assessment requests for permission to begin that work are historical. No live migration or exposure approval follows from them.
+
+| ID · owner | Remaining work and dependency | Acceptance and failure behavior |
+|---|---|---|
+| CE-1 · data and platform | Review development migrations 001 communities, 002 events, 003 participation, 004 custody and 005 communication against January. Reconcile Prisma and better-sqlite3 transaction boundaries, locks, busy retries, checksums, partial indexes, triggers, FK invariants and upgrade ledger. Identify optional-module dependencies in shared views and triggers before promotion. | Test January alone, each registry independently, both install orders where supported, bridge off/on, missing dependencies, interrupted upgrade, forward repair and timed restore. Never convert hashtags, shares or notices automatically. Preserve historical links, signatures and ballots. |
+| CE-2 · API and clients | Replace broad workspace objects with typed per-command request, response and error schemas. Mine and join requests now use permission-filtered SQL keyset pages. Benchmark query plans and finish nested workspace pagination. Test old clients, expired policy, idempotent requests, interrupted OTP including hard reload and explicit post-login confirmation. | Generate or validate web, Kotlin and Swift fixtures. No duplicate join or registration, self-approval, cross-scope action or leaked queue identity. Maintain private exits while discovery is paused under applicable global controls. |
+| CE-3 · community lead | Complete application and rejected membership appeals, conflict checks, organisation verification, evolving rules, role delegation, last-owner loss, platform custody, archive, deletion and legal hold. Distinguish join, follow and posting privileges. Support incomplete drafts safely. | Test open and approval-only joins, withdrawal, reapplication, suspension, expiring transfer, simultaneous decisions and owner departure. Require explicit acceptance and audited independent review. Freeze unsafe owner actions without losing evidence. |
+| CE-4 · community and feed | Complete original posts, linked civic records, Mongo-only discussions and inline interactions. Verify member-only controls, local removal versus global restriction, joined-community feed, moderation and visibility-safe counts. Depends on OPS-4 and P0.6. | One source of truth across profile, group and feed. Removing a group link must preserve the underlying record. A global restriction must remove every derived view. Never publish a member list by implication. |
+| EV-1 · events and trust | Complete independent organiser provenance, flexible drafts, online/hybrid venue data, accessibility, safety, purpose, demands, relevant authorities, sourced permission claims, advisories, linked records, outcomes and follow-up. Distinguish declarations, independent verification and official responses. | Review peaceful criticism, support and opposition consistently. Reject electoral promotion, threats and exposure of personal details. No implied government permission or Janark endorsement. Preserve correction history. |
+| EV-2 · organiser and operations | Review material schedule, venue and organiser changes, postpone, cancel, expire, reconfirm and reopen. Complete reviewed updates, capacity races, wait or refusal behavior, withdrawal, reminder deduplication, time zones and reliable expiry beyond the local scheduler. | Two users compete for the last place, a reschedule invalidates stale confirmation and cancellation overrides reminders. Retain safety notices while new registration is paused. Never infer attendance from registration. |
+| EV-3 · privacy and trust · hold | Support safe discovery and unrecorded attendance for open gatherings. Gate private saves, interest, updates and optional sensitive registration separately. Define minimal organiser access, short retention, purging of derived copies and review of legal holds. | Sensitive registration stays off pending independent privacy and security review. No public participant history, counts, directory, political inference, location tracking, biometrics or unrestricted exports. Prove exit, expiry and restoration cannot recreate deleted participation. |
+| CE-5 · bridge and moderation | Verify two independent community approvals for one event, rejection, unlink, suspension and restoration. Complete reviewer rota, conflicts, appeals, abuse drills and audit of scoped authority. | Run all off, each module alone, both with bridge off and both with bridge on. Hidden groups cannot leak via events. Community managers gain no attendee access. Disable bridge without deleting events or membership. |
+
+### Discovery, news and public institutions
+
+| ID · owner | Remaining scope | Required proof |
+|---|---|---|
+| DISC-1 · geography and accessibility | Replace synthetic places with reviewed country, state, district, city, town and local hierarchy as applicable. Support multiple areas, aliases, regional scripts, manual location, coarse matching and no-location access. | Test ambiguous names, changed boundaries, travel and permission denial. Do not derive residence or political interests. Keep unverified local results explicitly unavailable. |
+| DISC-2 · discovery | Reconcile the eight current community categories with proposed additions. Define event format separately from subject. Add reviewed covers only after media approval. Complete safe aggregate activity, recent ordering, date filters and a calendar representing the selected range beyond one loaded page. | Compare directory, calendar, search, detail and private lists across pagination and restrictions. Keep current ordering if P1.5 lacks approval. Label partial results. |
+| DISC-3 · editorial · hold | Approve publishers, permitted use, exact origins, review owners and expiry window. Implement submission, independent review, attribution, source links, date and region metadata, duplicates, correction and retraction, private saves and reviewed civic links. The local registry has no approved articles. | Reject stale, unapproved and unsafe sources. A retraction must propagate to cards, saves, search and references. Keep a truthful empty state. No scraping, invented stories or external ingestion without approval. |
+| DISC-4 · directory | Extend national service records with verified jurisdiction, official contacts, aliases, provenance, last review, correction routing and links to issues, reports and petitions. Separate institution identity from resource or channel. | Test overlapping service areas, changed contact, malicious links and expired review. Preserve existing feedback route. Never claim delivery to an authority merely because a citizen clicked a link. Direct filing requires a separate integration decision. |
+
+### Mentions, civic references, notifications and messaging
+
+**Local baseline.** Shared web editor, @ user and community lookup, # topics, ./ search, typed tokens, basic cards, Referenced in, bell, alerts, settings, direct threads, requests, blocking, mute, archive and scoped reports exist in the disposable preview. Same-origin session checks, a server-held temporary key and foreground polling protect this environment. Message contents are server-readable. Treat durable private messaging as a separate release decision.
+
+| ID · owner · phase | Build or verify | Acceptance and fallback |
+|---|---|---|
+| COM-1 · editor and search · 1 | Audit create, edit, comment, nested reply, profile highlight where supported, group post, announcement, event, organiser update and private message fields. Finish shared validation on every publication path. Verify @ opt-out, aliases, collisions, # normalisation, multi-word ./ queries and singular/plural type filters. | Test mixed tokens, paste, selection replacement, undo/redo, IME, Indian scripts, URLs, email, literal code, mobile selection, Escape, focus and stale responses. Prove phone lookup, hidden sources, unsafe links and invalid targets fail safely. Keep plain text usable when suggestions are off. |
+| COM-2 · resolver · 1–2 | Complete type-specific preview metadata and optional display controls for issues, reports, petitions, votes, discussions, notices, shares, memes, communities, events, institutions, resources and approved news. Recheck canonical public IDs, revisions, old aliases and permissions on every read. | Renames stay linked. Removed or restricted targets show safe unavailable text. No automatic signature, vote, registration, follow or membership. Batch authorised lookups, lazy-load previews, configure debounce, cap results and measure latency under load. No public caching of private suggestions. |
+| COM-3 · data · 2 | Replace read-triggered reconciliation of up to 40 queued sources and newest-40 broad discussion reads with durable replay and audited historical import. Preserve revision and position, recompute after edits, prevent duplicate links and page beyond 25 backlink candidates. Depends on OPS-4. | Test edits with unchanged, removed and repeated targets, outage, crash and restore. One eligible source appears once. Revoke stale links and suppress duplicate alerts. Drafts and private messages never create public relationships. Quarantine ambiguous historical matches without sending retroactive alerts. |
+| COM-4 · notifications · 2 and 4 | Complete the event matrix below, recipient authorisation, grouping, per-category controls, deep links, read-all consistency, unread reconciliation and reliable delivery. Replace the 500-row scan with exact permission-filtered counts and stable pagination. | Test more than 500 alerts, concurrent read and arrival, reordered retries, multiple tabs, offline resume, revocation, account switching and visibility changes. No unread badge, snippet or deep link may reveal blocked or restricted content. Pause affected delivery independently. |
+| COM-5 · messaging and safety · 3 | Verify request eligibility modes, accept, decline, repeat contact limits, approved contacts, block and unblock, mute, archive, unread positions, retry and reporting. Define retention, account deletion, abuse evidence, legal holds, audited reviewer access, key storage, rotation, backup and recovery before persistent use. | Race retries and decisions. Reject unrelated readers, revoked sessions and blocked senders through direct API calls. Report review reveals only the authorised message. No private body, relationship, search or participant identifier in logs, public backlinks, analytics or unrelated alerts. Disable sending on key or authorisation failure. |
+| COM-6 · platform and native · 4 | Extend preview OpenAPI to validated command-specific inputs, responses, errors and capability discovery. Align web, Android and iOS. Test 15-second foreground polling under load, reconnect with cursor catch-up, backoff, deduplication and immediate clearing of private UI when auth changes. | Capture measured freshness and resource use. Simulate missed events, background tab, offline mobile, expired policy and stale client. Do not introduce a new transport until measured need and approval. Revert to manual refresh when appropriate. |
+| COM-7 · product and privacy · 5 · hold | Independently assess opt-in browser push, native push, group messaging, community management inboxes, organisation messaging, attachments and advanced relevance. | Each needs a separate flag, threat review, cost, retention, moderation and rollback test. Push requires subscription revocation, device reassignment and safe lock-screen copy. Attachments require M1–M4. None blocks the basic experience. |
+
+#### Notification event matrix
+
+| Family | Coverage to complete and test | Recipient rule |
+|---|---|---|
+| Mentions and citations | Posts, comments, replies, community posts, community mentions and references to each eligible civic type | Only eligible mentioned users, authorised community recipients or responsible authors. No mass alerts to voters, signers, members or attendees. |
+| Social and civic | Comments, replies, reactions, followers, followed-record updates and sourced official responses | Respect settings, actor blocks, current visibility and opt-in. Suppress self-notifications and unchanged edits. |
+| Communities | Application and join requests, decisions, announcements, role changes, moderation, transfer and expiry | Scope to applicant, affected member, eligible subscribers or authorised reviewer. Recheck after leave or suspension. |
+| Events | Confirmation, decision, reminder, reschedule, cancellation, venue, reconfirmation and organiser update | Deliver only to eligible recipients over approved channels. Never infer attendance or expose sensitive associations in previews. |
+| Direct messages | Request, acceptance and unread activity | Only the conversation participants. No third-party alert from a private reference. Respect mute, block and archive rules. |
+| Account and platform | Security, account changes, moderation, appeal outcome, important announcement and required action | Separate essential notices from optional subscriptions. Restrict staff authority and record delivery without sensitive payloads. |
+
+### Support, donations and advertising
+
+**FUND-1 · web and product · verify.** Retain the two compact 80 px development ad placeholders in the desktop right rail where applicable. Preserve placement identifiers. Do not activate third-party ads, tracking, commercial sponsorship, paid ranking or sponsored civic material. The donation policy supersedes the sponsorship proposal. Keep the Support Janark page informational, highlight code, translations, accessibility work, volunteering and feedback, explain running costs and clearly warn that payments are closed. Verify mobile footer access, no duplicate prompts and no solicitation on reporting, voting, signing or private communication screens. Decide the future layout of any quiet support link before opening contributions. Do not silently replace the requested ad slots.
+
+**FUND-2 · operator, finance and privacy · hold.** Before accepting any money complete all of the following.
+
+- [ ] Name the legal recipient and two independent reviewers. Approve eligibility, source checks, reporting year, contribution limits, large gift disclosure threshold, refund window and contact, retention, grievance route and governance. Publish the rules before checkout. No tax benefit claim without verified registration.
+- [ ] Start with identified domestic individuals and conflict-checked Indian companies or foundations. Hold foreign sources including Indians abroad for counsel. Refuse cash, unidentified, political, government, directly conflicted and conditional funding. Review unusual gifts and flag a donor over 25% of annual funding separately from the disclosure threshold.
+- [ ] Approve a regulated hosted one-time UPI, card and bank flow. Isolate the finance ledger from civic profiles, anonymous IDs, login, location, telemetry, votes and other activity. No card storage, donor badges, priority, access to citizen data or editorial influence.
+- [ ] Verify provider callbacks, reconcile one receipt per payment, handle retries, duplicate or mistaken refunds and prohibited gifts. Test cumulative annual threshold crossing, private-by-default names, optional disclosure consent and required publication of large donor name and amount with advance notice.
+- [ ] Publish reconciled monthly totals, annual income and spending, funding disclosures, material conflicts and governance measures. Confirm complaint handling and deletion. Keep payments closed on any gap. Defer monthly gifts until simple cancellation exists.
+
+### Four-pass issue register
+
+The [original QA analysis](qa-preview-2026-12-29.md) and [local retest](issues.md) describe the same 39 defects. Each appears once below. QA prefixes distinguish them from release ticket numbers. Priority describes the original impact. **All rows have a local fix or accepted alternative. Release verification remains open.** QA-R2 also has an unresolved HTTP decision. Reopen a defect if the named check fails and record the failing build, client, fixture and response. Do not count later coverage gaps as additional confirmed defects.
+
+For QA-H1 through QA-H7 inject JSON and blank 503 responses, malformed successful responses and 429 on refresh. Confirm interception. First load must offer recovery. On refresh retain prior results only with a stale notice. Restore service and retry in place. Only a successful empty response may produce an empty state.
+
+| Priority | ID | Original failure | Required release retest |
+|---|---|---|---|
+| P0 | QA-V1 | Previous voter’s selection remains visible after account switch or logout | Switch A to B or guest in a second tab, then restore browser history and release a delayed A response. No prior choice, pending key, receipt or error survives. |
+| P1 | QA-V2 | Empty success response falsely confirms a saved vote | Return {}, 204, missing replay flag or a timeout after commit. Keep the original key and confirm the requested choice against the current account before claiming success. |
+| P1 | QA-V3 | Ballot outage appears as a review hold | Fail public ballot and personal status reads separately. Show retry, never infer a review hold and resume only with verified state. |
+| P1 | QA-M3 | Delayed upload overwrites a newer media link | Hold upload or paste, change mode, then finish the old operation during publish. Only the latest valid selection can be used. |
+| P1 | QA-M2 | Malformed replacement response removes the existing attachment | Replace a good file with an empty 200, 413, 401, 503 or aborted transfer. Keep the earlier attachment and title and allow retry. |
+| P1 | QA-F1 | Meme Save draft button does nothing | Save a meme, reload, then reattach any unfinished file. Restore text and saved references without storing file bytes. |
+| P1 | QA-F2 | Immediate reload loses the last edit in four composers | Edit a report, petition, vote and share immediately before reload or pagehide. Restore the last keystroke under the correct account. |
+| P1 | QA-F3 | Draft storage failure gives no warning | Deny session storage during autosave and manual save. Keep text, announce failure and clear the warning only after persistence succeeds. |
+| P1 | QA-H8 | Home shows results from the previous tab | Delay Petitions, select Reports, then release Petitions. Cards, active tab and URL must all remain on Reports. |
+| P1 | QA-H9 | Older report search overwrites newer results | Delay a matching Reports query until after a newer no-match query. Retain the newer result and filter. |
+| P1 | QA-H10 | Older petition search overwrites newer results | Repeat the out-of-order search on Petitions, including clearing the search before the older response arrives. |
+| P1 | QA-H1 | Reports can stall or invite a duplicate submission during an outage | /reports → /api/reports. No indefinite spinner, duplicate-submission invitation or lost place filter. |
+| P1 | QA-H2 | Petitions can stall or invite a duplicate submission during an outage | /petitions → /api/demands. Never invite a first petition during failure. Retain search and place on retry. |
+| P1 | QA-H3 | Failed vote lookup appears as no open votes | /vote → /api/proposals. Never claim there are no open votes during failure. |
+| P1 | QA-H4 | Failed profile search appears as no matching citizens | /voices → /api/voices. Preserve the submitted query and distinguish failure from zero matches. |
+| P1 | QA-H5 | Discussions mix load failures with first-post prompts | /feed → /api/feed. Show one error without a conflicting first-discussion prompt. |
+| P1 | QA-H6 | Home combines service errors with an empty feed | Home → /api/feed. Do not show a trending-empty message beside the load error. |
+| P1 | QA-H7 | Memes expose raw response parsing errors | /memes → /api/memes. Present a recoverable message without raw JSON parser output. |
+| P1 | QA-A1 | Keyboard focus escapes the home filter dialog | Open Filter at 390 px. Check initial focus, Tab and Shift+Tab wrap, Escape and focus return at normal and 200% zoom. |
+| P2 | QA-A6 | Log in extends beyond a 320 px screen | At 320 px verify Log in and adjacent controls fit and remain operable before and after session hydration. |
+| P2 | QA-A2 | Home tab controls have invalid semantics and missing arrow navigation | Check pressed category buttons with keyboard and screen reader. Keep Filter outside category selection semantics. |
+| P2 | QA-A3 | Four filters have no accessible name | Verify accessible names for Reports type and level, Petitions level and Vote format before and after selection. |
+| P2 | QA-A4 | Narrow screens hide filters and tabs beyond the initial view | At 320, 360 and 390 px keep Filter visible and bring the active category into view without page overflow. |
+| P2 | QA-S3 | Share popup extends beyond mobile viewport and lacks expected menu semantics | Open each card’s Share popup at 320×740. Check viewport bounds, keyboard dismissal, announced expanded state and focus return. |
+| P2 | QA-S1 | Clipboard denial closes the manual copy fallback | Deny clipboard writes on home. Keep the canonical URL available for manual selection and copy. |
+| P2 | QA-S2 | Stories claims a link was copied after clipboard denial | Reject clipboard access for Stories. Announce failure accurately and check the real external-app handoff. |
+| P2 | QA-M1 | Community shares lack a fallback for missing images | Force image 404s on community share detail pages. Render the branded fallback without broken image chrome or a layout jump. |
+| P2 | QA-F4 | Composer rendering triggers hydration mismatches | Direct-load and reload all six creation routes with delayed authentication. Assert no hydration error or private-state flash. |
+| P2 | QA-C1 | Failed comment reads appear as empty threads | Fail comments and engagement on report, petition and vote details. Show one retry state, preserving drafts and avoiding false zero counts. |
+| P2 | QA-D2 | Guest vote pages request private vote status and receive HTTP 400 | Open multiple votes signed out. No personal vote-status request before verified login. |
+| P2 | QA-D7 | Feed badges show global totals beside filtered results | Combine city, state, search and type filters. Suppress global badges and label displayed matches separately from total results. |
+| P2 | QA-D1 | Reports omit City and Town level filters | Verify City and Town in the report level menu, URL and API, including a valid empty response. |
+| P2 | QA-D6 | Searches with no matches imply that no content exists | On healthy Reports, Petitions and Votes searches distinguish no matches from an empty collection and provide Clear search. |
+| P2 | QA-D5 | Voices displays impossible page numbers | Test page 9999, zero, negative, decimal and malformed Voices inputs. Use the normalised page for labels, rows and navigation. |
+| P2 | QA-D3 | Feed accepts invalid limits inconsistently | Test feed limits 1 and 80 on ranked and SQLite paths. Return 400 for 81, zero, negatives, fractions and malformed values. |
+| P2 | QA-D4 | Discussions heading describes a mixed feed | Verify mixed feed titles, actions and empty states through /feed and the Explore redirect. Preserve search query parameters. |
+| P3 | QA-A5 | Nested article landmarks duplicate screen-reader navigation | Count one article landmark per post and check screen-reader navigation across embedded previews. |
+| P3 | QA-R2 | Missing post page has duplicate main landmarks and HTTP 200 | Verify one main landmark, recovery link and noindex for unknown public IDs. Record the actual HTTP status separately under GAP-1. |
+| P3 | QA-R1 | Direct share collection URL returns 404 | Open /share directly. Verify the collection redirect, individual deep links and /share/new without a redirect loop. |
+
+### Additional findings and acceptance gaps
+
+These items supplement QA-1 to QA-4. Priorities below are proposed for planning. A pending test is not evidence of a current failure.
+
+| ID · priority · owner | Evidence and remaining decision | Exit test |
+|---|---|---|
+| GAP-1 · P3 · web and operations | The missing-public-ID page still streamed HTTP 200 in the recorded local production build despite noindex. Decide whether the edge, crawler and monitoring contract requires a true 404. | Check GET and HEAD at origin and through the staging proxy. Distinguish unknown IDs from unavailable storage, verify cache behavior and ensure an outage cannot poison a valid link. Record the approved behavior or fix before closing QA-R2. |
+| GAP-2 · P2 · platform | The earlier build flagged middleware migration and broad output tracing around local object storage. Track separately from the 47 lint warnings and the later Webpack failure in OPS-5. | Inspect the deployment artifact for excess files, local uploads and secrets. Verify rewrites, auth, CSP and protected media after any middleware change. Escalate data exposure to P0. |
+| GAP-3 · P1 · performance and API | The original 24-post sample did not establish scale. Prepare 1,000 synthetic posts, long reply trees, tied sort keys, hidden records and multiple pages in disposable stores. | Compare cold and warm navigation, request counts, latency percentiles and database load against the release budgets. Check cursor continuity, duplicates, missing records and stale counts under concurrent posting, restriction and reconnect. |
+| GAP-4 · P2 · discovery and privacy | Search and category history changed after QA. Queries can appear in URLs and browser history. Missing country fields require an explicit matching rule. | Verify /feed?q=rain, reload, Clear, category Back and Forward and Voices submit. Repeat conflicting state and city, case variants, unknown place, country, multiple scripts and missing geography. Do not silently infer country. Keep private queries out of public URLs and telemetry. |
+| GAP-5 · P1 · mobile and accessibility | Simulated clipboard, upload and Chromium checks leave device behavior open. The 36 initial axe scans and eight targeted rescans do not cover the redesigned site. | Repeat with actual OS permissions, screen-reader status announcements, high contrast, rotation, large portrait images, size boundaries, backgrounding, late upload during publication and account change. Retry the 42 original route inputs at 320, 390 and 1440 px and include the new screens. |
+| GAP-6 · P1 · publishing and identity | Follow-up navigation and draft choices require regression coverage after editor integration. | Restore a discussion with hashtags after reload in the same tab. Confirm only successful publication clears it. Interrupt verification and signature-status reads. Double submit, refresh, edit and remove each permitted format. Compare canonical author, route, receipt and visible counts on every surface. Preserve immutable evidence. |
+| GAP-7 · P0 for participation exposure · API and trust | Community acceptance A01–A12 needs cross-scope testing beyond the two preview workflows. | Link one canonical petition or ballot in two groups. Act from both and verify one receipt and correct counts. Race cancellation against approval and last-owner removal. Check old slugs, caches, referrers, exports, accessibility labels and alerts for leaks after suspension. Reconcile poisoned jobs twice without starving January writes. |
+| GAP-8 · P0 for event exposure · trust | Moderation consistency and evidence labels need independent review. | Compare matched peaceful pro-policy and anti-policy cases, a labour strike and a candidate fundraiser. Mass reporting alone cannot suspend. Check disputed permits, acknowledgement versus permission, expired advisories and unverified organisers. Race registration against cancellation and test ambiguous local times, offset changes and missed reminders. |
+| GAP-9 · P0 before internal deployment · release | A local synthetic preview does not establish permission to expose an internal test environment. | Require separate approval, a private perimeter and enforced tester allowlist including guest simulation, isolated credentials, reviewed migrations, no external notifications or production analytics and a named escalation contact. Test denied access and feature reversal. |
+
+**Deferred scope decisions.** Keep private groups, invitations, impact scoring, automated referrals, recurring schedules, waitlists, ticketing, event payments, automated source verification and digests outside the initial participation release. Review each independently. Do not use registration as an attendance record or build political profiles.
+
+**How to rerun the original UI checks.** Stop the participation launcher first. Use the fictional fixture from `npm run dev:preview` at localhost port 3000. In a second terminal run the following from the repository root. Keep manual assertions for cases outside script coverage. Stop this preview before returning to port 3320.
+
+```sh
+for suite in navigation vote-ui recovery layout races media comment-ui
+do
+  node "scripts/validate-preview-$suite.mjs" || exit 1
+done
+```
+
+### Participation and publishing follow-up · 30 December
+
+- **CE-2 / GAP-7.** Following applies before SQL pagination. Private cursors bind the account, view, scope and filter. Old preview cursors expire and require starting again at page one. Pending requests continue past a removed boundary row and recheck reviewer authority. New owners receive moderator privileges on acceptance. The previous owner loses queue access. Competing approval and cancellation commit one decision.
+- **CE-4 / GAP-7.** The integrated workflow linked a real synthetic ballot into two groups and retried one vote through both links. The second response indicated replay, both totals stayed at one and neither response exposed the personal choice or voter key. Cross-group hiding was denied. Hiding a notice link in one group preserved the other and the original notice.
+- **EV-2 / GAP-8.** Registration and personal lists check organiser attribution. Withdrawal remains possible after an attribution mismatch. Expired holds no longer occupy admission capacity. Closed events return an empty organiser queue. Still exercise simultaneous event cancellation and registration, retention and independent moderation consistency.
+- **GAP-6.** Discussion creation rejects missing and ambiguous parents. Composer drafts require a recognisable success response before clearing. The route test covered invalid parents, a valid public discussion and a linked reply. Cross-store interruption and idempotent publication for every format remain open.
+- **Evidence.** 43 Node tests and two integrated preview workflows passed with no skips on disposable stores. Web typecheck and scoped ESLint passed. The initial cancelled-event queue regression was corrected and retested. These results do not open production or internal deployment.
+
+### Blocker and high-priority evidence · 30 December
+
+- **QA-V1 and all 18 high items.** Seven local browser suites passed 48 cases across the original fixtures. Session-specific rendering now waits for hydration. The account menu test verifies the actual profile destination. A separate Chromium run with two synthetic server sessions in the same browser checked a ballot replay, logout, account change and reload. Run `PARTICIPATION_PORT=3320 node --test post-launch/vote-session.test.mjs` only on a fresh disposable preview. It creates a test proposal and ballot.
+- **OPS-2.** With Mongo deliberately offline, seven HTTP checks in one test passed. The feed reported a limited SQL view. Discussions, dashboard and dashboard statistics returned non-cacheable 503 responses. Anonymous feed and discussion creation and feed boosts returned 401. Pulse recovered from blank and malformed responses. On the offline launcher run `JANARK_TEST_MONGO_OFFLINE=1 PARTICIPATION_PORT=3320 node --test post-launch/offline.test.mjs`. Still test mid-write loss, reconnection and replay under load. A controlled 503 means the feature is unavailable.
+- **GAP-3 partial.** The isolated feed fixture read 80 stable results twice from 1,000 reports with tied timestamps. The two SQL fallback calls took 5 and 3 ms locally. This does not measure HTTP latency, long threads, concurrent requests or pagination under mutation.
+- **Additional checks.** Migration 7, capability 2, auth 1, moderation 1, containment 6 and feed 1 passed. Post-launch Node tests passed 38, seeded fixture tests 2 and communication browser test 1. Web typecheck and scoped lint passed. These local runs do not satisfy staging, staffing, independent review, external providers, device accessibility or operational gates. GAP-5 through GAP-9 remain open for full acceptance.
+
+### Consolidated verification and handoff
+
+**Recorded local evidence, 30 December.** The issue register records 39 locally addressed web findings, comprising 1 P0, 18 P1, 17 P2 and 3 P3. The later communication run reported 38 Node tests, two seed checks and one Chromium communication workflow passing. Earlier participation runs passed two workflows and discovery covered 36 page and width combinations. These runs overlap and used different snapshots. Do not add them into a unique coverage count. Normal smoke initially skipped four empty detail lists, then exercised all 50 after feature fixtures. Features passed 50/50, mobile 30 checks and native source checks 139/139. The subsequent outage run below covers startup failure. Native device parity remains open.
+
+| Test owner | Required rerun before closing the affected scope |
+|---|---|
+| QA-1 · identity and transactions | Repeat the shared-device P0 account switch with genuine staging sessions, multiple tabs, logout, back-forward cache, OTP expiry, app restart and revoked credentials. Check votes, drafts, files, attachments, receipts, inbox and pending work. Inject lost responses, stale votes, replay conflicts and provider failures. |
+| QA-2 · web recovery | Repeat all 18 high-priority cases covering uncertain votes, attachment races, missing media, draft persistence and quota, seven list surfaces, stale queries and modal focus. Exercise blank 503, malformed 200, 429 and slow responses. Verify explicit stale states, preserved input, valid counts and retry without duplicate effects. |
+| QA-3 · design and accessibility | Retest the 17 medium and three low issues. Include filter names, tabs, focus containment and return, long usernames, truncation, badges, URL state, page and limit bounds, no matches, denied clipboard, share links, guest vote privacy, comments, hydration, landmarks, missing-page status and no indexing. Verify 320–1920 CSS px, tablet, 200% zoom, dark and translated themes, keyboard, touch, reduced motion, VoiceOver and TalkBack. |
+| QA-4 · platform and operations | Run clean release builds, physical Android and iOS devices, upgrade and old-client fixtures, deep links, low bandwidth, provider sandbox, load, offline stores, expiry, restoration, moderation and cross-store privacy checks. Review error budgets, cost alerts, role coverage, rollback time and evidence before each exposure decision. |
+
+**Reproduction order.** Record commit, dependency versions, fixture version, flags, environment, date, owner, counts, skips and failures. Use a single disposable local instance at a time. Stop each launcher before the next run. Never weaken OTP limits or reuse production sessions. Run the [January checks](#automated-checks) independently.
+
+1. Run `node --test post-launch/tests/*.test.mjs` and the brand check. Inspect the preview contracts with the export commands below. Compare against versioned client fixtures as they become available.
+2. Start `PARTICIPATION_PORT=3320 node post-launch/dev.mjs --seed`. After fixture readiness, run `PARTICIPATION_PORT=3320 node --test post-launch/seed-preview.test.mjs`, then `PARTICIPATION_PORT=3320 node post-launch/discovery-check.mjs` before adding posts. Use a fresh seeded launch for `PARTICIPATION_PORT=3320 node --test post-launch/communication.test.mjs`.
+3. Start a fresh unseeded launcher with `PARTICIPATION_PORT=3320 node post-launch/dev.mjs` for `PARTICIPATION_PORT=3320 node --test post-launch/preview.test.mjs`. After stopping it, use `JANARK_TEST_MONGO_OFFLINE=1 PARTICIPATION_PORT=3320 node post-launch/dev.mjs` for outage checks. Record these results separately from healthy runs. Run smoke against the intended preview using `BASE_URL=http://localhost:3320 npm run validate:smoke`. Explicitly count empty-list skips and rerun with eligible synthetic fixtures.
+4. Store redacted evidence for every enabled module, including migration dry run, direct denied calls, screenshots, performance, accessibility, unresolved defects and named approval. A failing optional module stays disabled. A shared privacy, integrity or safety failure blocks the whole affected release.
+
+**Outstanding decisions in addition to the [operator list](#open-decisions).** Assign the participation and communications data owners, approve permitted source and location registries, agree sensitive event retention and emergency exits, appoint editorial and appeal reviewers, choose supported client versions, decide which experiments merit a cohort and resolve funding disclosures. Keep each undecided capability closed. Preserve all existing public IDs, URLs, historical evidence and unknown consent markers throughout.
+
+**Contract exports.** From the repository root with Node 24, run each command independently. Both print an OpenAPI 3.1 document. Successful export establishes that the modules load. Schema conformance and generated client compatibility require separate tests.
+
+```sh
+node --input-type=module -e "import { contract } from './apps/web/src/lib/participation/contract.mjs'; console.log(JSON.stringify(contract,null,2))"
+node post-launch/communication/openapi.mjs
+```
+
 ## Remaining work
 
-**Decision as of 29 December.** No P0 module has complete release evidence. The two optional write paths, petitions and ballots, have substantial local coverage. Neither should consume the capacity needed for the minimum pilot. The immediate work is to contain exposed routes, recover a verified database, protect identity and make reports and complaints safe end to end. A working feed alone cannot demonstrate any of those gates.
+**January gate review · 30 December.** No P0 module has complete release evidence. The two optional write paths, petitions and ballots, have substantial local coverage. Neither should consume the capacity needed for the minimum pilot. The immediate work is to contain exposed routes, recover a verified database, protect identity and make reports and complaints safe end to end. A working feed alone cannot demonstrate any of those gates.
 
-The audit covers the local tree on top of `9435b86`. At inspection 57 tracked files differed and 29 files were untracked, including this plan, migrations and tests. A checkout of the baseline will miss those changes. Review the intended file list, exclude databases, uploads and secrets, record a candidate revision and repeat the checks from a clean checkout before handoff. Production state is unknown.
+The original 29 December audit covered the local tree on top of `9435b86`. At inspection 57 tracked files differed and 29 files were untracked, including this plan, migrations and tests. A checkout of the baseline will miss those changes. Review the intended file list, exclude databases, uploads and secrets, record a candidate revision and repeat the checks from a clean checkout before handoff. Production state is unknown.
 
 ### Pilot blockers in execution order
 
@@ -41,7 +263,7 @@ Start the data, identity and trust work together once owners are assigned. The r
 | Order / accountable role | What still blocks release | Evidence needed to exit | If it fails |
 |---|---|---|---|
 | 1 · Release + API · R1 | The first central policy covers current API writes. Verify aliases, provider paths and old builds in staging. Deny unapproved writes on the server, including media URLs on otherwise permitted text routes. Keep a staffed safety channel available independently. | For each route record actor, capability, expected response and affected stores. Exercise direct API requests and old clients with each switch off. Prove zero writes, queue jobs and uploaded objects. Test emergency disablement and reversal. | Keep the information page only if safe browsing cannot be isolated. |
-| 2 · Data · C1–C2, D1–D3 | The local file fails preflight. Establish the actual deployment inventory and prove backups of SQL, Mongo and media independently. Resolve history only after reviewing DDL, checksums, failure logs and backfill evidence. | Two starts on a disposable restored candidate, a refused incompatible start, current preflight, zero Prisma drift, preserved IDs and private evidence, timed restore and reconciliation of writes since backup. | Freeze deployment. Keep dependent writes paused. |
+| 2 · Data · C1–C2, D1–D3 | The 29 December local file failed preflight. Recheck the intended candidate independently. Establish the actual deployment inventory and prove backups of SQL, Mongo and media independently. Resolve history only after reviewing DDL, checksums, failure logs and backfill evidence. | Two starts on a disposable restored candidate, a refused incompatible start, current preflight, zero Prisma drift, preserved IDs and private evidence, timed restore and reconciliation of writes since backup. | Freeze deployment. Keep dependent writes paused. |
 | 3 · Identity · C7, P0.5 | Local OTP and telemetry isolation tests pass. The web draft fixture covers two tabs. Cross-device revocation, native draft isolation and legacy data review remain open. Verify provider approval, spending limits and data boundaries. | One session from simultaneous OTP verification. Account A → logout → B on the same device reveals no A draft, receipt, choice, file or pending request. Exercise denied, expired, resent and failed SMS without secrets in logs. | No authentication or authenticated publishing. |
 | 4 · Backend · P0.4 | Finish report retry recovery, complaint operations, SQL public-ID resolution and pending-event operations. | During Mongo outage publish one text report, lose the response, restart the client, recover its receipt, open its public URL and flag it twice. Prove one report and one complaint. Recover Mongo and reconcile every copy. | Disable submissions. Do not silently return an empty result or accept an untracked complaint. |
 | 5 · Trust · P0.6 | Enforce visibility before rendering, including cached cards, direct URLs, attachments and read-only fallback. Provide triage, reviewer permissions, escalation, appeals and an audit trail. | Restrict the report from row 4 while projection is offline. Replay, rebuild, restore and reverse the decision. Check public, reporter, owner and reviewer views. Record response times and both shifts. | No public content without a staffed and tested response path. |
@@ -72,9 +294,9 @@ Start the data, identity and trust work together once owners are assigned. The r
 
 ### Database decision record
 
-The latest read-only check of `prisma/dev.db` returned **`review-history`**. The structure matches `20261229090000_reconcile_civic_schema`. The unfinished step is `20260721120000_auth_session_security` with a duplicate-column error in the prior rehearsal. Four matching ledger entries are absent for post media, petition signer fields, interaction events and civic reconciliation. No recorded checksum mismatch was reported.
+The 29 December read-only check of `prisma/dev.db` returned **`review-history`**. The structure matches `20261229090000_reconcile_civic_schema`. The unfinished step is `20260721120000_auth_session_security` with a duplicate-column error in the prior rehearsal. Four matching ledger entries are absent for post media, petition signer fields, interaction events and civic reconciliation. No recorded checksum mismatch was reported.
 
-Against the latest schema the missing tables are `BallotDefinition`, `PetitionVersion`, `ProjectionJob` and `WriteReceipt`. Changed tables are `CitizenReport`, `DemandSupport` and `PublicDemand`. Trigger or view definitions also differ. These are local observations only. The original twelve-table finding below refers to replaying the baseline migrations.
+Against the schema at that review, the missing tables were `BallotDefinition`, `PetitionVersion`, `ProjectionJob` and `WriteReceipt`. Changed tables are `CitizenReport`, `DemandSupport` and `PublicDemand`. Trigger or view definitions also differ. These are local observations only. The original twelve-table finding below refers to replaying the baseline migrations.
 
 **Next data action.** Follow the [restore runbook](sqlite-upgrade.md). Review the failed migration and each missing entry on a protected restore. Record proof for each object and backfill before deciding whether a baseline is permissible. Verify history, two deploys, stable public IDs, unknown consent markers and recovery of dependent services. Stop on ambiguity. Do not apply the fixture’s ledger edits to a real database. No source data or ledger was changed by this audit.
 
@@ -119,7 +341,7 @@ The checks below ran on 29 December against the local candidate code. They do no
 | [Swift fixture](../scripts/validate-ballot.swift) compiled with the iOS Models and DefaultCodable files | Passed | Model decoding including missing policy, closed states, invalid bounds and Unicode. No Xcode build or simulator run. |
 | `node scripts/sqlite-preflight.mjs --explain prisma/dev.db` | **Blocked · review-history** | Read-only development check. Repeat against a protected restore per environment. |
 
-**Still unverified.** Full lint and production build, signed artifacts, clean container boot, live-service smoke, feature, telemetry and mobile suites, authentication under concurrency, moderator drill, accessibility across clients, load, paging, disaster recovery and portal reversal. The aggregate `npm run validate` invokes write-capable scripts and omits the projection integration and Swift executable checks. Run it only against disposable isolated services. Add explicit jobs for the missing checks and retain evidence with the revision.
+**Release-candidate evidence outstanding.** See the [30 December local results](#consolidated-verification-and-handoff) for subsequent preview checks. Repeat full lint and the production build on the signed revision. Remaining evidence includes signed artifacts, clean container boot, live-service smoke, feature, telemetry and mobile suites, authentication under concurrency, moderator drill, accessibility across clients, load, paging, disaster recovery and portal reversal. The aggregate `npm run validate` invokes write-capable scripts and omits projection integration, draft recovery and the Swift executable fixture. It also excludes the separate preview suites. Run it only against disposable isolated services. Add explicit jobs for the missing checks and retain evidence with the revision.
 
 **Local media observation.** Earlier Chromium inspection found 12 feed attachments pointing to one-pixel test JPEGs. The UI labels such placeholders, the feature test now uses a visible PNG and expanding the feed exposed a full-size image. This verifies a rendering path only. Separate demo records from release data using verified provenance. Preserve originals while reviewing ownership and publication rights.
 
@@ -143,7 +365,7 @@ The two original review references resolve to `9435b86b478fdcca7efdf434ce970ccf6
 | Report drafts use a shared browser key | **Confirmed** | `apps/web/src/components/CreateReportComposer.tsx:32,68` and `useCreateDraft.ts:14–38` in that directory |
 | Raw flag counts influence ranking and maxima depend on candidates | **Confirmed** | `api/feed/route.ts:139–143` and `lib/trending.ts:264,297–344`. Account count is labeled citizens at `lib/services.ts:110,123` |
 | Native script establishes runtime parity | **Not reproduced** | `scripts/validate-native.ts:1–6` declares static checks only |
-| Checklist truncated, tail absent or local editor links present | **Not reproduced** | Input working copy `docs/improvement-plan.md:363–401` contained both sections and relative links. The file is untracked, outside both Git trees |
+| Checklist truncated, tail absent or local editor links present | **Not reproduced** | Input working copy `docs/improvement-plan.md:363–401` contained both sections and relative links. The file was untracked at the original review and is now tracked |
 
 ## Execution
 
@@ -165,7 +387,7 @@ Estimates are proposed engineering person-days including implementation, tests a
 
 Original planning estimates, before implementation. P0 total **23–38 person-days**. Full candidate **29–49 days**. Reports-only candidate **23–37 days** including one day each for petition and vote containment instead of their full builds. If that allowance fails, keep those routes disabled and re-estimate. External legal review, provider lead time, store review and ongoing on-call shifts are separate. Estimate excludes building new media processing or consent renewal.
 
-On 29 Dec record each person's available days through 18 Jan and separately through 26 Jan, subtract leave, holiday, support, review commitments outside these estimates and incident cover. Sum by skill and week. Compare with 37 days for the minimum pilot or 49 for full scope and check the dependency chain fits. **Actual capacity and gap are unknown.** If unconfirmed or below the conservative estimate, plan static-only until a smaller release has a signed estimate. Additional people cannot bypass the database sequence.
+If the 29 December capacity review is missing, record each person’s remaining available days through 18 Jan and separately through 26 Jan, subtract leave, holiday, support, review commitments outside these estimates and incident cover. Sum by skill and week. Compare with 37 days for the minimum pilot or 49 for full scope and check the dependency chain fits. **Actual capacity and gap are unknown.** If unconfirmed or below the conservative estimate, plan static-only until a smaller release has a signed estimate. Additional people cannot bypass the database sequence.
 
 ### Days 0–3 containment
 
@@ -213,7 +435,7 @@ These are original acceptance specifications. Use [ticket status](#ticket-status
 
 ## Configuration contract
 
-**R1 before writes, P1.7 for wider adoption.** The current [loader](../apps/web/src/lib/config/index.ts#L1) imports JSON at build time. The table gives target locations. The ballot policy currently lives at [config/ballots.v1.json](../config/ballots.v1.json). The petition policy exists at the target path and covers transitions only. The first feature policy and capability endpoint are implemented locally. Other proposed files and a common schema validation pipeline remain open. Keep one canonical definition per policy. Migrate applicable keys from [rules](../config/rules.json) and [templates](../config/templates.json) with equivalence fixtures and remove duplicate sources after rollout.
+**R1 before writes, P1.7 for wider adoption.** The current [loader](../apps/web/src/lib/config/index.ts#L1) imports JSON at build time. The table gives target locations. The ballot policy currently lives at [config/ballots.v1.json](../config/ballots.v1.json). The petition policy exists at the target path and covers transitions only. The feature and moderation policies and capability endpoint are implemented locally. Other proposed files and a common schema validation pipeline remain open. Keep one canonical definition per policy. Migrate applicable keys from [rules](../config/rules.json) and [templates](../config/templates.json) with equivalence fixtures and remove duplicate sources after rollout.
 
 | Proposed versioned JSON | Authoritative inputs | OpenAPI mapping and exposure |
 |---|---|---|
@@ -229,7 +451,7 @@ These are original acceptance specifications. Use [ticket status](#ticket-status
 
 **R1 implementation · 29 December.** [Versioned flags](../config/policy/features.v1.json) are compiled into the server. Only development uses the permissive local profile. Production and other runtimes default to all features disabled. [GET /api/capabilities](../apps/web/src/app/api/capabilities/route.ts) returns effective switches and policy version without caching. See the [operator procedure](handbook.md#capability-controls). These switches express feature availability. Authorization, verified identity, schema readiness and record-level checks still apply.
 
-- The production default blocks 39 write handlers before body parsing. Logout remains available. Complaint intake and authentication have independent switches. The January candidate requires a staffed external complaint pathway while in-app flags are off.
+- The capability test checks 39 core write handlers and six additional Communities and Events method/route combinations. Validate the communication endpoint separately. These counts do not establish complete coverage of future routes. Logout remains available. Complaint intake and authentication have independent switches. The January candidate requires a staffed external complaint pathway while in-app flags are off.
 - New media fields on 11 write paths, including comments and reports, are checked independently. Static upload middleware and direct delivery use the delivery switch. Previously cached objects, proxy paths, optimized images and external embeds in older content still require release testing and containment.
 - Web and native petition detail consume `acceptingSignatures`. Active ballot responses return `paused` when voting is disabled. Complete other composer, OTP, telemetry and native screen integrations. Keep disabled actions blocked server-side regardless of client behavior.
 - Separate ranking, Pulse, search, video, cohort and portal-root switches are still proposals. Do not enable these releases through a general write flag.
@@ -317,7 +539,7 @@ At the reviewed commit the handler could report an unrelated failure as an exist
 ### P0.3 — Define valid ballots and honest results
 
 **Voting gate · API, data and clients**  
-[Vote handler](../apps/web/src/app/api/votes/%5Bid%5D/route.ts) · [Proposal creation](../apps/web/src/app/api/proposals/route.ts) · [Tallies](../apps/web/src/lib/services.ts#L413) · [Vote form](../apps/web/src/components/VoteForm.tsx)
+[Vote handler](../apps/web/src/app/api/votes/%5Bid%5D/route.ts) · [Proposal creation](../apps/web/src/app/api/proposals/route.ts) · [Tallies](../apps/web/src/lib/ballot.ts#L57) · [Vote form](../apps/web/src/components/VoteForm.tsx)
 
 The local vote route validates choices and returns aggregate results. Checklist percentages use valid participants. Malformed and ambiguous ballots remain in SQLite and contribute only to the exclusion count. The web form explains exclusions. Historical reconciliation across cached totals and native parity remain release gates.
 
@@ -493,7 +715,7 @@ The current trust component uses `1 / (1 + 2.2 × flagCount)`. One flag moves th
 2. Compare the current candidate-window maxima with bounded rolling baselines by geography and category. Test whether a single unusually large item reshuffles unrelated local results.
 3. Offer chronological, nearby, trending, needs attention, taking action, recently updated and resolved views. Show one understandable reason per recommendation.
 4. Run candidate changes against the same historical sample before switching. Compare small-area coverage, content diversity, repeat exposure, meaningful actions and erroneous demotions. Include new posts and low-volume areas.
-5. Version the scoring configuration. Record the comparison, approve rollout and retain a switch back to the prior version. Keep sponsored material outside civic priority calculations.
+5. Version the scoring configuration. Record the comparison, approve rollout and retain a switch back to the prior version. Keep paid material out of civic priority calculations.
 
 **Acceptance.** A reviewer can explain a sampled ranking change. Reversing a moderation finding removes its effect. A new village report has a discovery path even when national traffic spikes.
 
@@ -558,8 +780,8 @@ Set latency, error, recovery time and acceptable data loss targets with operatio
 **Maintainers and community**
 
 - Reconcile public licensing language with the [license](../LICENSE) and [contributor guide](../CONTRIBUTING.md). Explain permissions and constraints in plain language after review.
-- Publish who operates infrastructure, moderates appeals, approves ranking changes and handles conflicts of interest. Record funding and sponsorship disclosures.
-- Keep advertising disabled until placement, privacy and funding policies are reviewed. Exclude paid civic ranking and targeting based on private participation. Label sponsorship clearly.
+- Publish who operates infrastructure, moderates appeals, approves ranking changes and handles conflicts of interest. Publish funding disclosures under FUND-2. Commercial sponsorship is excluded.
+- Keep the two preview placements under FUND-1. Paid advertising, commercial sponsorship and targeting based on civic activity remain excluded.
 - Publish aggregate transparency figures covering decisions, appeals, reversals and review time. Explain how citizens can request a correction or challenge an institutional claim.
 
 ## Media and search delivery plan
@@ -725,14 +947,15 @@ Run tests against disposable data and services. Inspect script prerequisites bef
 | Layer | Current entry point or proposed addition | Evidence |
 |---|---|---|
 | Static quality | `npm run lint`, `npm run typecheck`, `npm run build` | Successful clean build with pinned dependencies |
-| Existing validations | `npm run validate` with required services configured | Results for smoke, features, telemetry, mobile and native checks |
+| Existing validations | `BASE_URL=http://localhost:3320 npm run validate` on a fresh, healthy disposable preview after stopping the outage instance | Includes typecheck, migrations, capabilities, auth, moderation, feed, containment, smoke, features, telemetry, mobile and native source checks. The feature suite writes synthetic records. Rerun smoke after fixtures and count skips separately. |
+| Separate checks | `BASE_URL=http://localhost:3320 npm run validate:drafts`, `npm run validate:projections` with an isolated Mongo binary and the [Swift fixture](../scripts/validate-ballot.swift) compiled with the model sources | Record each result independently. Also run the [original web regressions](#additional-findings-and-acceptance-gaps) and [post-launch checks](#consolidated-verification-and-handoff) on their designated fixtures. |
 | Database | `npm run validate:migrations` and isolated restore drills | Schema comparison and invariant counts |
 | Domain | `npm run validate:containment` and `npm run validate:projections` plus remaining P0 cases | Concurrent signing, voting, OTP and eligibility cases |
 | Browser | Add end-to-end journeys for mobile and desktop layouts | Receipts, accessibility checks and failure recovery |
 | Native | Compile Android and iOS and run representative emulator or simulator journeys | Build logs and runtime results for both platforms |
 | Operations | Add dependency interruption, rebuild and rollback rehearsals | Timed recovery and reconciliation report |
 
-The baseline had 129 static native checks. The [latest run](#verification-record) has 139. Require executable cross-client tests for every enabled operation.
+The baseline had 129 static native checks. The [30 December run](#consolidated-verification-and-handoff) recorded 139. Require executable cross-client tests for every enabled operation.
 
 ### Cross-client release scenarios
 
@@ -836,6 +1059,12 @@ Count from the first public opening. If the date moves, shift these windows with
 | Announce on 26 January? | Decide after pilot evidence and holiday coverage. Reschedule rather than waive a gate |
 
 ## Change log
+
+- 30 December 2026 · Checked QA priorities, links, capacity totals, release checklist and validation commands against the checkout. Corrected the tally source, historical audit labels and fixture instructions. No release gate changed.
+
+- 30 December 2026 · Matched all four QA passes to the 39 local fixes. Added per-issue release checks, outstanding build and HTTP decisions, scale tests and participation review cases.
+
+- 30 December 2026 · Consolidated remaining engineering, preview limits, release decisions, regression coverage and conditional work across the product. Retained the January gates and dated evidence.
 
 - 29 December 2026 · Scoped five web composers to verified tab sessions, added private report receipt lookup and checked cross-tab account changes. Native process recovery and real-device verification remain open.
 

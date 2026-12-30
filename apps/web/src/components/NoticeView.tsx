@@ -1,5 +1,6 @@
 "use client";
 
+import { RichText, Backlinks } from "@/components/communication/Editor";
 import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { useEffect, useState } from "react";
 import { DemoBadge } from "@/components/Ui";
@@ -75,8 +76,9 @@ export function NoticeView({ id }: { id: string }) {
             {notice.createdAt}
           </p>
           <p className="mt-4 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-            {notice.description}
+            <RichText text={notice.description}/>
           </p>
+<Backlinks kind="notice" id={notice.id}/>
           {notice.mediaUrl ? (
             <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
               <MediaViewer

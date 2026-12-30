@@ -1,11 +1,19 @@
 import { getDashboardData, getLiveStats } from "@/lib/services";
-import { liveJson } from "@/lib/http";
+import { liveJson, temporarilyUnavailable } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 export async function GET(req: Request) {
+  try {
+    return await load(req);
+  } catch (error) {
+    return temporarilyUnavailable("Dashboard", error);
+  }
+}
+
+async function load(req: Request) {
   const { searchParams } = new URL(req.url);
   if (searchParams.get("statsOnly") === "1") {
     const stats = await getLiveStats();

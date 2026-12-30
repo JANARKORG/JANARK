@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createHmac } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { capabilities } from './access.mjs';
 
 class Refusal extends Error {
@@ -37,12 +37,12 @@ function validate(action, input) {
 
 function communityCommand(tx, action, body, publicId) {
   const {get,run,actor,stamp,grants}=tx;
-  const group=get('SELECT id,state,membership,approvedAt,coverageUntil FROM Community WHERE publicId=?',publicId);
+  const group=get('SELECT id,state,visibility,membership,approvedAt,coverageUntil FROM Community WHERE publicId=?',publicId);
   requireThat(group,404,'NOT_FOUND');
   const id=group.id;
   const member=get('SELECT moderator FROM CommunityMembership WHERE communityId=? AND accountId=?',id,actor);
   if (!exits.has(action)) {
-    requireThat(group.state==='active' && Date.parse(group.approvedAt)<=Date.parse(stamp) &&
+    requireThat(group.visibility==='public' && group.state==='active' && Date.parse(group.approvedAt)<=Date.parse(stamp) &&
       Date.parse(stamp)<Date.parse(group.coverageUntil),404,'NOT_FOUND');
     if (action==='join' && group.membership==='approval')
       requireThat(grants.communities.approvals,503,'CAPABILITY_OFF');
@@ -95,7 +95,10 @@ function communityCommand(tx, action, body, publicId) {
 function eventCommand({get,run,actor,stamp},action,body,publicId) {
   const integrated=!!get("SELECT 1 FROM sqlite_schema WHERE name='RegistrationDecision'");
   const event=get(`SELECT e.id,${integrated?'e.approvalRequired,':''}e.approvedVersion,e.schedule,e.sensitive,e.enforcement,
-      r.review,r.capacity,r.registration,r.startsAt FROM CivicEvent e
+      r.review,r.capacity,r.registration,r.startsAt,
+      EXISTS(SELECT 1 FROM PhoneIdentity p WHERE p.id=e.organiserId AND
+        (p.anonId=r.organiserLabel OR r.provenance='verified-organisation')) AS linked
+      FROM CivicEvent e
       LEFT JOIN EventRevision r ON r.eventId=e.id AND r.version=e.approvedVersion
       WHERE e.publicId=?`,publicId);
   requireThat(event,404,'NOT_FOUND');
@@ -104,7 +107,7 @@ function eventCommand({get,run,actor,stamp},action,body,publicId) {
     run('DELETE FROM EventRegistration WHERE eventId=? AND accountId=?',event.id,actor);
     return 'withdrawn';
   };
-  requireThat(event.enforcement==='visible' && event.review==='approved',404,'NOT_FOUND');
+  requireThat(event.linked && event.enforcement==='visible' && event.review==='approved',404,'NOT_FOUND');
   requireThat(event.approvedVersion===body.version,409,'EVENT_CHANGED');
   requireThat(event.sensitive===0 && event.registration===1 && event.schedule==='scheduled' &&
     Date.parse(stamp)<Date.parse(event.startsAt),409,'REGISTRATION_CLOSED');
@@ -180,7 +183,34 @@ export function resolveAccount(get,session,stamp) {
 
 // Limited to the current account or one assigned request queue. Joining and
 // following are independent. Never return the identity or internal FK columns.
-export function privateView({db,context,session,cursorKey},{view,publicId,cursor,limit='20'}) {
+// Private URLs must not disclose the group, event or applicant at the page boundary.
+function pageBoundary(secret, scope, cursor) {
+  const key = secret && createHash('sha256').update(secret).digest();
+  const aad = Buffer.from(JSON.stringify(['private-list-v1', ...scope]));
+  function encode(values) {
+    requireThat(key,503,'UNAVAILABLE');
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm',key,iv);
+    cipher.setAAD(aad);
+    const data = Buffer.concat([cipher.update(JSON.stringify(values)),cipher.final()]);
+    return Buffer.concat([iv,cipher.getAuthTag(),data]).toString('base64url');
+  }
+  if (cursor == null) return {after:null,encode};
+  requireThat(key && typeof cursor==='string' && /^[a-zA-Z0-9_-]{40,2048}$/.test(cursor),400,'INVALID_INPUT');
+  try {
+    const raw = Buffer.from(cursor,'base64url');
+    requireThat(raw.toString('base64url')===cursor,400,'INVALID_INPUT');
+    const reader = createDecipheriv('aes-256-gcm',key,raw.subarray(0,12));
+    reader.setAAD(aad);
+    reader.setAuthTag(raw.subarray(12,28));
+    const after = JSON.parse(Buffer.concat([reader.update(raw.subarray(28)),reader.final()]).toString());
+    return {after,encode};
+  } catch {
+    throw new Refusal(400,'INVALID_INPUT');
+  }
+}
+
+export function privateView({db,context,session,cursorKey},{view,publicId,cursor,limit='20',following=false}) {
   let started=false;
   try {
     db.exec('BEGIN');
@@ -192,50 +222,57 @@ export function privateView({db,context,session,cursorKey},{view,publicId,cursor
     const actor=resolveAccount(get,session,stamp);
     const all=(sql,...args)=>db.prepare(sql).all(...args);
     requireThat(/^([1-9]|[1-4]\d|50)$/.test(limit),400,'INVALID_INPUT');
-    let items;
+    requireThat(!following || view==='communities',400,'INVALID_INPUT');
+    const size=Number(limit);
+    const {after,encode}=pageBoundary(cursorKey,[actor,view,publicId,following],cursor);
+    // Only fixed SQL expressions from the branches below enter the query.
+    function page(sql,params,sort,id) {
+      const seek=after ? ' AND ('+sort+','+id+') > (?,?)' : '';
+      const rows=all(sql+seek+' ORDER BY '+sort+','+id+' LIMIT ?',...params,...(after??[]),size+1);
+      const more=rows.length>size;
+      if(more)rows.pop();
+      const last=rows.at(-1);
+      const nextCursor=more?encode([last.boundary,last.publicId??last.requestId]):null;
+      for(const row of rows)delete row.boundary;
+      return {items:rows,nextCursor};
+    }
+    let result;
     if(view==='requests') {
       requireThat(grants.communities.approvals,503,'CAPABILITY_OFF');
       const group=get(`SELECT c.id FROM Community c JOIN CommunityMembership m ON m.communityId=c.id
         WHERE c.publicId=? AND m.accountId=? AND m.moderator=1 AND c.state='active'
-        AND julianday(c.coverageUntil)>julianday(?)`,publicId,actor,stamp);
+        AND c.visibility='public' AND julianday(c.approvedAt)<=julianday(?)
+        AND julianday(c.coverageUntil)>julianday(?)`,publicId,actor,stamp,stamp);
       requireThat(group,403,'NOT_ALLOWED');
-      items=all(`SELECT r.id AS requestId,p.anonId,r.ruleVersion FROM CommunityJoinRequest r
+      result=page(`SELECT r.createdAt AS boundary,r.id AS requestId,p.anonId,r.ruleVersion FROM CommunityJoinRequest r
         JOIN PhoneIdentity p ON p.id=r.accountId WHERE r.communityId=? AND r.state='pending'
-        ORDER BY r.createdAt,r.id`,group.id);
+        `,[group.id],'r.createdAt','r.id');
     } else if(view==='communities') {
       requireThat(grants.communities.browse && grants.exits,503,'CAPABILITY_OFF');
-      items=all(`SELECT c.publicId,c.name,s.slug,m.accountId IS NOT NULL AS joined,
+      result=page(`SELECT c.name AS boundary,c.publicId,c.name,s.slug,m.accountId IS NOT NULL AS joined,
         f.accountId IS NOT NULL AS following,r.id AS requestId FROM Community c
         JOIN CommunitySlug s ON s.communityId=c.id AND s.current=1
         LEFT JOIN CommunityMembership m ON m.communityId=c.id AND m.accountId=?
         LEFT JOIN CommunityFollow f ON f.communityId=c.id AND f.accountId=?
         LEFT JOIN CommunityJoinRequest r ON r.communityId=c.id AND r.accountId=? AND r.state='pending'
         WHERE (m.accountId IS NOT NULL OR f.accountId IS NOT NULL OR r.id IS NOT NULL)
-        AND c.state='active' AND julianday(c.coverageUntil)>julianday(?)
-        ORDER BY c.name,c.publicId`,actor,actor,actor,stamp)
-        .map(row=>({...row,joined:Boolean(row.joined),following:Boolean(row.following)}));
+        AND c.state='active' AND c.visibility='public' AND julianday(c.approvedAt)<=julianday(?)
+        AND julianday(c.coverageUntil)>julianday(?) AND (?=0 OR f.accountId IS NOT NULL)`,
+        [actor,actor,actor,stamp,stamp,Number(following)],'c.name','c.publicId');
+      result.items=result.items.map(row=>({...row,joined:Boolean(row.joined),following:Boolean(row.following)}));
     } else {
       requireThat(view==='events',400,'INVALID_INPUT');
       requireThat(grants.events.browse && grants.exits,503,'CAPABILITY_OFF');
-      items=all(`SELECT e.publicId,r.title,r.startsAt,e.schedule FROM EventRegistration g
+      result=page(`SELECT r.startsAt AS boundary,e.publicId,r.title,r.startsAt,e.schedule FROM EventRegistration g
         JOIN CivicEvent e ON e.id=g.eventId JOIN EventRevision r ON r.eventId=e.id AND r.version=e.approvedVersion
+        JOIN PhoneIdentity p ON p.id=e.organiserId AND (p.anonId=r.organiserLabel OR r.provenance='verified-organisation')
         WHERE g.accountId=? AND e.enforcement='visible' AND e.sensitive=0 AND r.review='approved'
         AND g.confirmedVersion=e.approvedVersion AND e.schedule IN ('scheduled','postponed')
-        AND julianday(r.endsAt)>julianday(?) ORDER BY r.startsAt,e.publicId`,actor,stamp);
+        AND julianday(r.endsAt)>julianday(?)`,[actor,stamp],'r.startsAt','e.publicId');
     }
     db.exec('COMMIT');
     started=false;
-    const mark=row=>createHmac('sha256',cursorKey).update(JSON.stringify([actor,view,publicId,row.publicId||row.requestId])).digest('base64url');
-    let offset=0;
-    if(cursor){
-      requireThat(cursorKey,400,'INVALID_INPUT');
-      offset=items.findIndex(x=>mark(x)===cursor)+1;
-      requireThat(offset>0,400,'INVALID_INPUT');
-    }
-    const slice=items.slice(offset,offset+Number(limit));
-    const more=items.length>offset+slice.length;
-    requireThat(!more||cursorKey,503,'UNAVAILABLE');
-    return reply(200,{items:slice,nextCursor:more?mark(slice.at(-1)):null});
+    return reply(200,result);
   } catch(e) {
     if(started) db.exec('ROLLBACK');
     return e instanceof Refusal?reply(e.status,{code:e.message}):reply(503,{code:'UNAVAILABLE'});

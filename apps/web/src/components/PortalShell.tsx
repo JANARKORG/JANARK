@@ -1,10 +1,13 @@
 "use client";
 
+import { HeaderComms } from "./communication/Hub";
+import { Avatar } from "./ProfileAvatar";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -15,7 +18,7 @@ import { FeedbackModal } from "./LandingContributeActions";
 import { BrandLogo } from "@/components/BrandLogo";
 import { IconMenu, IconX } from "@/components/Icons";
 import { DiscoveryTarget } from "./FeedDiscovery";
-import { PortalRightPanel } from "@/components/PortalRightPanel";
+import { AdRail, PortalRightPanel } from "@/components/PortalRightPanel";
 import { PortalHeaderSearch } from "@/components/PortalHeaderSearch";
 import { WhoToFollow } from "@/components/WhoToFollow";
 import { clearPhoneSession } from "@/lib/client-id";
@@ -93,6 +96,8 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { session, refreshSession, openLogin } = useAuth();
   const [discovery, setDiscovery] = useState<HTMLDivElement | null>(null);
+  const scroll=useRef<HTMLDivElement>(null);
+  useEffect(()=>{scroll.current?.scrollTo(0,0)},[pathname,search]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const layout = sys.portal();
@@ -113,40 +118,51 @@ export function PortalShell({ children }: { children: ReactNode }) {
   }, [pathname, portalRules]);
 
   const hideLeftRail = documentFocus;
-  const hideRightRail = composeFocus || documentFocus;
+  const feed = pathname === PORTAL_BASE || pathname === portalHref("/feed");
+  const [collapsed,setCollapsed]=useState(false);
+  const hideRightRail = /\/(messages|notifications)(\/|$)/.test(pathname) || composeFocus || documentFocus || /\/(new|request|privacy|manage|settings|login|donate)\/?$/.test(pathname);
   const hideMobileTabs = composeFocus || documentFocus;
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
-  useEffect(() => setDrawerOpen(false), [pathname]);
+  useEffect(() => setDrawerOpen(false), [pathname,search]);
 
   useEffect(() => {
     if (!drawerOpen) return;
+    const trigger = document.activeElement;
+    const panel = document.getElementById("portal-navigation");
+    panel?.querySelector("button")?.focus();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setDrawerOpen(false);
+      if (e.key !== "Tab" || !panel) return;
+      const items = Array.from(panel.querySelectorAll<HTMLElement>("button:not(:disabled),a[href]")).filter(el=>el.offsetWidth);
+      const first=items[0],last=items.at(-1);
+      if(e.shiftKey&&document.activeElement===first){ e.preventDefault();last?.focus(); }
+      if(!e.shiftKey&&document.activeElement===last){ e.preventDefault();first?.focus(); }
     }
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
+      if(trigger instanceof HTMLElement)trigger.focus();
       window.removeEventListener("keydown", onKey);
     };
   }, [drawerOpen]);
 
-  const [modules,setModules]=useState({communities:false,events:false});
+  const [modules,setModules]=useState({communities:false,events:false,registry:false});
   useEffect(()=>{
     if(process.env.NODE_ENV!=="development") return;
     const controller=new AbortController();
     const refresh=()=>fetch("/api/communities/availability",{signal:controller.signal,cache:"no-store"})
-      .then(r=>r.json()).then(v=>setModules({communities:v.communities===true,events:v.events===true}))
-      .catch(()=>{if(!controller.signal.aborted)setModules({communities:false,events:false})});
+      .then(r=>r.json()).then(v=>setModules({communities:v.communities===true,events:v.events===true,registry:v.registry===true}))
+      .catch(()=>{if(!controller.signal.aborted)setModules({communities:false,events:false,registry:false})});
     void refresh();
     const timer=setInterval(refresh,30000);
     return ()=>{controller.abort();clearInterval(timer)};
   },[]);
   const navItems = useMemo(() => {
-    return getPortalNav().filter(item=>item.id==="communities"?modules.communities:item.id==="events"?modules.events:true).map((item) => {
+    return getPortalNav().filter(item=>item.id==="communities"?modules.communities:item.id==="events"?modules.events:["news","institutions"].includes(item.id)?modules.registry:true).map((item) => {
       if(item.id==="communities"||item.id==="events") return {...item,href:portalHref("/"+item.id)};
       if (item.id === "profile" && mounted && session?.anonId) {
         return {
@@ -197,7 +213,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             </div>
           ))}
         </nav>
-        <WhoToFollow compact={detailRails} onNavigate={() => setDrawerOpen(false)} />
+        {feed && <WhoToFollow compact={detailRails} onNavigate={() => setDrawerOpen(false)} />}
       </div>
 
       <div className="shrink-0 border-t border-line/80 px-2 py-2">
@@ -215,6 +231,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
           </p>
         )}
         <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs">
+          <Link href="/donate" onClick={()=>setDrawerOpen(false)}>Support Janark</Link>
           <button type="button" className="font-semibold text-link hover:underline" onClick={() => {
             setDrawerOpen(false);
             setFeedbackOpen(true);
@@ -270,7 +287,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
           aria-label={copy.closeMenuAriaLabel}
           onClick={() => setDrawerOpen(false)}
         />
-        <aside
+        <aside id="portal-navigation"
           className="absolute inset-y-0 left-0 flex w-[min(100%,var(--portal-drawer-max))] flex-col border-r border-line bg-cream pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] shadow-2xl"
             style={
               {
@@ -296,7 +313,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="flex flex-col overflow-hidden bg-background text-foreground"
+      className="portal flex flex-col overflow-hidden bg-background text-foreground"
       style={{ height: layout.shellHeight }}
     >
       <header className="z-50 shrink-0 border-b border-white/10 bg-chrome/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
@@ -330,33 +347,11 @@ export function PortalShell({ children }: { children: ReactNode }) {
             />
           </Link>
 
+          {!hideLeftRail && <button type="button" className="hidden rounded-lg p-3 text-on-chrome hover:bg-white/10 xl:block" aria-label="Toggle navigation" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}><IconMenu className="h-5 w-5"/></button>}
           <PortalHeaderSearch />
 
           <div className="ml-auto flex min-w-0 shrink items-center gap-0.5 sm:gap-2">
-            <Link
-              href={sys.paths().landingHome}
-              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-white/20 px-2 py-1.5 text-xs font-medium text-on-chrome/90 transition hover:border-amber-bright/40 hover:bg-white/10 hover:text-amber-bright sm:px-2.5 sm:text-sm"
-              aria-label={fill(copy.backToLandingAriaLabel, { name: brand.name })}
-            >
-              <span className="lg:hidden">{copy.backToLandingShort}</span>
-              <span className="hidden lg:inline">{copy.backToLanding}</span>
-            </Link>
-            <Link
-              href={portalHref("/about")}
-              className="inline-flex shrink-0 items-center justify-center rounded-lg px-2 py-2 text-sm text-on-chrome/90 transition hover:bg-white/10 hover:text-amber-bright sm:px-2.5"
-              aria-label={copy.about}
-            >
-              <span className="lg:hidden">{copy.aboutShort}</span>
-              <span className="hidden lg:inline">{copy.about}</span>
-            </Link>
-            <Link
-              href={portalHref("/terms")}
-              className="inline-flex shrink-0 items-center justify-center rounded-lg px-2 py-2 text-sm text-on-chrome/90 transition hover:bg-white/10 hover:text-amber-bright sm:px-2.5"
-              aria-label={copy.termsLong}
-            >
-              <span className="lg:hidden">{copy.termsAbbrev}</span>
-              <span className="hidden lg:inline">{copy.termsLong}</span>
-            </Link>
+            {mounted && session?.anonId && <HeaderComms key={session.anonId}/>}
             {/* Auth chrome only after mount — avoids SSR/client session mismatch */}
             {!mounted ? (
               <span
@@ -364,22 +359,19 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 aria-hidden
               />
             ) : session?.anonId ? (
-              <div className="flex min-w-0 items-center gap-0.5 sm:gap-2">
-                <Link
-                  href={portalHref(`/u/${session.anonId}`)}
-                  className="max-w-[6.5rem] truncate rounded-lg px-2 py-2 font-mono text-xs text-amber-bright hover:bg-white/10 sm:max-w-[9rem] sm:px-2.5 sm:text-sm"
-                  title={session.anonId}
-                >
-                  {session.anonId}
-                </Link>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="shrink-0 rounded-lg px-2 py-2 text-sm text-on-chrome/70 transition hover:bg-white/10 hover:text-amber-bright sm:px-2.5"
-                >
-                  {copy.logOut}
-                </button>
-              </div>
+              <details className="relative" onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus()}}}
+                onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}>
+                <summary aria-label="Account menu" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-full bg-white/10">
+                  <Avatar person={{anonId:session.anonId}} />
+                </summary>
+                <div onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")} className="absolute right-0 top-12 grid w-60 rounded-xl border border-line bg-background p-2 text-sm text-navy shadow-lg [&>*]:rounded-lg [&>*]:p-3 [&>*:hover]:bg-navy/5">
+                  <Link href={portalHref("/u/"+session.anonId)}>Profile · {session.anonId}</Link>
+                  <Link href={portalHref("/settings")}>Account settings</Link>
+                  {modules.communities && <Link href={portalHref("/communities/privacy")}>Community privacy</Link>}
+                  {modules.events && <Link href={portalHref("/events/privacy")}>Event privacy</Link>}
+                  <button className="text-left" onClick={logout}>{copy.logOut}</button>
+                </div>
+              </details>
             ) : (
               <button
                 type="button"
@@ -401,17 +393,17 @@ export function PortalShell({ children }: { children: ReactNode }) {
         className="mx-auto flex min-h-0 w-full flex-1 overflow-hidden"
         style={{ maxWidth: documentFocus ? undefined : layout.maxWidthPx }}
       >
-        {!hideLeftRail ? (
+        {!hideLeftRail && !collapsed ? (
           <aside
             className="hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-line bg-cream/80 px-2 py-2 xl:flex"
-            style={{ width: detailRails ? Math.min(268, layout.leftRailWidthPx) : layout.leftRailWidthPx }}
+            style={{ width: feed ? layout.leftRailWidthPx : 232 }}
             aria-label={copy.siteNavAriaLabel}
           >
             {sidebarNav}
           </aside>
         ) : null}
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-y-contain">
+        <div ref={scroll} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-y-contain">
           <main
             className={`min-w-0 flex-1 ${
               hideMobileTabs
@@ -428,7 +420,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
           </main>
         </div>
 
-        {!hideRightRail ? <PortalRightPanel showDonation={showDonation} detailRails={detailRails} discoveryRef={setDiscovery} /> : null}
+        {!hideRightRail && (feed
+          ? <PortalRightPanel showDonation={showDonation} detailRails={detailRails} discoveryRef={setDiscovery} />
+          : <AdRail />)}
       </div>
 
       {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}

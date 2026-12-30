@@ -202,3 +202,76 @@ test('private cursor cannot cross accounts and safety pauses preserve exits',asy
  assert.equal(act('a',joinGroup()).status,503);
  assert.equal(act('a',cmd('unfollow')).status,200);
 });
+
+test('approval and cancellation race commits one decision and one consistent membership', async t=>{
+  const {act,race,db}=fixture(t);
+  const group='cm-approval';
+  assert.equal(act('a',joinGroup(group)).status,202);
+  const requestId=db.prepare("SELECT id FROM CommunityJoinRequest WHERE state='pending'").get().id;
+  const outcomes=await race([
+    ['m',cmd('approve',{requestId},group)],
+    ['a',cmd('cancel',{requestId},group)]
+  ]);
+  assert.deepEqual(outcomes,[200,404]);
+  const {state}=db.prepare('SELECT state FROM CommunityJoinRequest WHERE id=?').get(requestId);
+  assert.ok(['cancelled','approved'].includes(state));
+  const member=db.prepare("SELECT 1 FROM CommunityMembership WHERE accountId='a' AND communityId='approval'").get();
+  assert.equal(Boolean(member),state==='approved');
+  assert.equal(db.prepare("SELECT count(*) n FROM CommunityAudit WHERE action IN ('approve','cancel')").get().n,1);
+});
+
+test('pending queue continues after prior row disappears and rechecks moderator permissions',async t=>{
+  const {db,act,options}=fixture(t);
+  for(const user of ['a','b'])assert.equal(act(user,joinGroup('cm-approval')).status,202);
+  const page=cursor=>privateView({db,...options('m'),cursorKey:'test-only-key'},
+    {view:'requests',publicId:'cm-approval',limit:'1',cursor});
+  const first=await page().json();
+  const requestId=first.items[0].requestId;
+  assert.ok(first.nextCursor);
+  assert.equal(act('m',cmd('approve',{requestId},'cm-approval')).status,200);
+  const second=await page(first.nextCursor).json();
+  assert.equal(second.items.length,1);
+  assert.notEqual(second.items[0].requestId,requestId);
+  assert.deepEqual(Object.keys(second.items[0]),['requestId','anonId','ruleVersion']);
+  assert.equal(second.nextCursor,null);
+  db.exec("UPDATE CommunityMembership SET moderator=0 WHERE accountId='m'");
+  assert.equal(page(first.nextCursor).status,403);
+});
+
+test('following is filtered before paging and private cursors cannot change view or filter',async t=>{
+  const {db,act,options}=fixture(t);
+  assert.equal(act('a',joinGroup('cm-approval')).status,202);
+  assert.equal(act('a',cmd('follow',{confirmed:true})).status,200);
+  const opts=options('a');
+  const host={db,context:opts.context,cursorKey:'test-only-key',resolveSessionFromRequest:async()=>opts.session};
+  const read=q=>participationRoute(new Request('https://example.test/api/communities/mine?'+q),host);
+  const first=await (await read('limit=1')).json();
+  assert.equal(first.items[0].following,false);
+  const filtered=await (await read('limit=1&following=1')).json();
+  assert.equal(filtered.items[0].publicId,'cm-open');
+  assert.equal(filtered.nextCursor,null);
+  assert.equal((await read('following=1&cursor='+first.nextCursor)).status,400);
+  assert.equal((await read('cursor='+first.nextCursor+'invalid')).status,400);
+  assert.equal((await read('limit=1&limit=2')).status,400);
+  assert.equal((await read('following=0')).status,400);
+  assert.equal(privateView({...host,...opts},{view:'events',cursor:first.nextCursor}).status,400);
+});
+
+test('unpublished community cannot expose pending identities but the applicant can still exit',async t=>{
+  const {db,act,view}=fixture(t);
+  assert.equal(act('a',joinGroup('cm-approval')).status,202);
+  const {requestId}=(await view('a','communities').json()).items[0];
+  db.exec("UPDATE Community SET approvedAt='2027-02-01' WHERE id='approval'");
+  assert.equal(view('m','requests','cm-approval').status,403);
+  assert.deepEqual((await view('a','communities').json()).items,[]);
+  assert.equal(act('a',cmd('cancel',{requestId},'cm-approval')).status,200);
+});
+
+test('registration requires the same organiser identity as discovery and withdrawal survives a mismatch',async t=>{
+  const {db,act,view}=fixture(t);
+  assert.equal(act('a',register()).status,200);
+  db.exec("UPDATE PhoneIdentity SET anonId='jn-renamed' WHERE id='m'");
+  assert.equal(act('b',register()).status,404);
+  assert.deepEqual((await view('a','events').json()).items,[]);
+  assert.equal(act('a',cmd('withdraw',{},'ev-test')).status,200);
+});

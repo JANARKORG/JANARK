@@ -6,6 +6,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { SignPetitionButton } from "@/components/SignPetitionButton";
+import {
+  FeedAdBreak,
+  useFeedAdBreakIndexes,
+} from "@/components/ads/FeedAdBreak";
 import { portalHref } from "@/lib/paths";
 
 type Petition = {
@@ -46,6 +50,10 @@ function PetitionsInner() {
     replaceBrowseFilter("live", live ? "" : "0");
   }
 
+  const adBreaks = useFeedAdBreakIndexes(
+    petitions.length,
+    `${liveOnly}|${level}|${q}`,
+  );
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -145,10 +153,11 @@ function PetitionsInner() {
             </p>
           )
         )}
-        {petitions.map((p) => {
+        {petitions.map((p, index) => {
           const isLive = p.acceptingSignatures;
           return (
             <div key={p.id}>
+              <FeedAdBreak index={index} breakIndexes={adBreaks} />
             <article className="py-5">
               <Link
                 href={portalHref(`/petitions/${p.id}`)}

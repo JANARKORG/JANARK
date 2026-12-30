@@ -6,6 +6,10 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FeedDiscovery } from "./FeedDiscovery";
 import { FeedCard } from "@/components/Ui";
+import {
+  FeedAdBreak,
+  useFeedAdBreakIndexes,
+} from "@/components/ads/FeedAdBreak";
 import { FeedEngage } from "@/components/FeedEngage";
 import { HashtagFilter, InlineTags } from "@/components/HashtagFilter";
 import { IconFilter, IconX } from "@/components/Icons";
@@ -179,6 +183,10 @@ function HomeTrendingInner() {
     return posts.filter((p) => p.type !== "share");
   }, [posts, prefs.showSharesInFeed, type]);
 
+  const adBreaks = useFeedAdBreakIndexes(
+    visiblePosts.length,
+    queryString,
+  );
 
   /** Tab badge for All — exclude shares when that pref hides them. */
   const allTabCount = useMemo(() => {
@@ -732,8 +740,9 @@ function HomeTrendingInner() {
             </div>
           </div>
         )}
-        {visiblePosts.map((item) => (
+        {visiblePosts.map((item, index) => (
           <div key={item.id}>
+            <FeedAdBreak index={index} breakIndexes={adBreaks} />
             <div className="min-w-0 py-4 sm:py-5">
             <FeedCard
               {...item}

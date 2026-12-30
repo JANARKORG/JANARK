@@ -13,6 +13,7 @@ test("SQLite feed survives legacy columns and malformed report tags", async () =
   const sql = new DatabaseSync(file);
   const { prisma } = await import("../apps/web/src/lib/db");
   try {
+    process.env.NODE_ENV = "development";
     const { loadFeedFromSqlite, confirmedVotes } = await import("../apps/web/src/lib/feed-from-sqlite");
     const { storedTopicTags } = await import("../apps/web/src/lib/hashtags");
     for (const raw of [undefined, null, "", "undefined", "{", "{}", '"water"']) {
@@ -137,6 +138,26 @@ test("SQLite feed survives legacy columns and malformed report tags", async () =
     sql.prepare("UPDATE CommunityShare SET publicId=? WHERE id='s'").run(alias);
     assert.equal(await publicSource(alias), null);
     assert.equal(await publicSource("jnk-261229-abc-0124"), undefined);
+    const dashboard = await import("../apps/web/src/app/api/dashboard/route");
+    const discussions = await import("../apps/web/src/app/api/discussions/route");
+    const feed = await import("../apps/web/src/app/api/feed/route");
+    for (const [path, handler] of [
+      ["dashboard", dashboard.GET], ["dashboard?statsOnly=1", dashboard.GET],
+      ["discussions", discussions.GET],
+    ] as const) {
+      const result = await handler(new Request("http://localhost/api/" + path));
+      assert.equal(result.status, 503);
+      assert.match(result.headers.get("cache-control") ?? "", /no-store/);
+      assert.equal((await result.json()).code, "SERVICE_UNAVAILABLE");
+    }
+    for (const handler of [feed.POST, discussions.POST, feed.PATCH]) {
+      const result = await handler(new Request("http://localhost:3000/api/" + (handler === discussions.POST ? "discussions" : "feed"), {
+        method: handler === feed.PATCH ? "PATCH" : "POST",
+        headers: { Origin: "http://localhost:3000", Host: "localhost:3000", "Content-Type": "application/json" },
+        body: JSON.stringify({ voterKey: "forged", title: "Rejected", body: "Guest" }),
+      }));
+      assert.equal(result.status, 401);
+    }
     const mirrors = [
       { href: "/reports/r", authorAnonId: a },
       { href: "/reports/r", authorAnonId: b },
@@ -169,6 +190,20 @@ test("SQLite feed survives legacy columns and malformed report tags", async () =
     assert.equal(current.demand.currentVersionSupportCount, 0);
     update.run('["water",42]');
     assert.ok((await load()).find(c => c.href === "/reports/r")?.tags?.includes("water"));
+    // Repeated reads of a timestamp tie must select the same bounded set.
+    sql.exec(`
+      WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<1000)
+      INSERT INTO CitizenReport(id,type,title,body,locationLevel,createdAt,updatedAt,authorAnonId,authorHash)
+      SELECT printf('load-%04d',n),'roads','Scale fixture','Body','state',
+             '2030-01-01 00:00:00',CURRENT_TIMESTAMP,'jn-abcdefgh','fixture-private' FROM seq
+    `);
+    const expected = Array.from({ length: 80 }, (_, i) => "load-" + String(1000-i).padStart(4, "0"));
+    for (const run of ["first", "repeat"]) {
+      const start = performance.now();
+      const cards = await loadFeedFromSqlite({typeRaw:"report", limit:80});
+      assert.deepEqual(cards.map(c => c.refId), expected);
+      console.log("SQLite 1,000 reports", run, Math.round(performance.now() - start), "ms");
+    }
   } finally {
     await prisma.$disconnect();
     sql.close();

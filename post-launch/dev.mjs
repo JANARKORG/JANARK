@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,createHash} from 'node:crypto';
-import {existsSync,mkdtempSync,cpSync,readFileSync,readdirSync,mkdirSync,writeFileSync} from 'node:fs';
+import {rmSync,existsSync,mkdtempSync,cpSync,readFileSync,readdirSync,mkdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawn} from 'node:child_process';
@@ -41,12 +41,16 @@ profile.expiresAt=date(Date.now()+8*3600000);
 profile.privacyExits=true;
 for(const key of 'browse discoverySearch membership approvals follow posting associations requests moderation management ownership announcements resources eventLinks'.split(' ')) profile.communities[key]=true;
 for(const key of 'browse search submissions review publication updates registration privatePreferences records communityLinks outcomes'.split(' ')) profile.events[key]=true;
+cpSync('config/communication.preview.json',join(temp,'communication.json'));
 writeFileSync(join(temp,'policy.json'),JSON.stringify(features));
 mkdirSync('.next',{recursive:true});
 const workspace=mkdtempSync(resolve('.next/janark-preview-'));
 for(const part of ['config','apps/web/src','apps/web/node_modules','apps/web/public','apps/web/tsconfig.json','apps/web/next.config.ts','apps/web/postcss.config.mjs','apps/web/package.json','prisma/schema.prisma','package.json']) {
   cpSync(part,join(workspace,part),{recursive:true});
 }
+// Exclude generated caches from Tailwind scanning in the ignored snapshot.
+const css=join(workspace,'apps/web/src/app/globals.css');
+writeFileSync(css,readFileSync(css,'utf8').replace('@import "tailwindcss";','@import "tailwindcss" source("../");'));
 const origin='http://localhost:'+port;
 console.log('Disposable preview',origin,temp);
 const cached=resolve('node_modules/.cache/mongodb-memory-server/mongod-arm64-darwin-8.2.6');
@@ -54,14 +58,32 @@ if(process.platform==='darwin'&&process.arch==='arm64'&&existsSync(cached)) proc
 process.env.MONGOMS_RUNTIME_DOWNLOAD='false';
 const {MongoMemoryServer}=await import('mongodb-memory-server');
 const mongo=process.env.JANARK_TEST_MONGO_OFFLINE==='1'?null:await MongoMemoryServer.create({instance:{ip:'127.0.0.1',dbName:'isolated'}});
+const seed=process.argv.includes('--seed');
+const marker=randomBytes(20).toString('hex');
+if(seed) writeFileSync(join(workspace,'apps/web/public',marker+'.txt'),marker);
 const child=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','-H','localhost','-p',String(port)],{
   cwd:join(workspace,'apps/web'),stdio:'inherit',env:{
     PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1',
-    EXPOSE_DEV_OTP:'1',NEXT_PUBLIC_SITE_URL:origin,DATABASE_URL:'file:'+file,
+    NEXT_PUBLIC_JANARK_COMMUNICATION_PREVIEW:'1',EXPOSE_DEV_OTP:'1',NEXT_PUBLIC_SITE_URL:origin,DATABASE_URL:'file:'+file,
     PHONE_HASH_SALT:salt,JANARK_REVIEWER_IDS:reviewer+",fixture-0",JANARK_DEV_ORG:"fixture-1",JANARK_PARTICIPATION_DIR:temp,
     JANARK_DISABLE_FEATURES:'telemetry',MONGODB_URI:mongo?.getUri('isolated')??'mongodb://127.0.0.1:1/isolated',
-    JANARK_CURSOR_KEY:randomBytes(32).toString('hex')
+    JANARK_PREVIEW_MESSAGE_KEY:randomBytes(32).toString('hex'),JANARK_CURSOR_KEY:randomBytes(32).toString('hex')
   }
 });
 for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>child.kill(signal));
-child.on('exit',async code=>{await mongo?.stop();process.exitCode=code??0});
+child.on('exit',async code=>{await mongo?.stop();
+  rmSync(temp,{recursive:true,force:true});
+  rmSync(workspace,{recursive:true,force:true});
+  process.exitCode=process.exitCode||code||0});
+
+if(seed){
+  try {
+    if(!mongo) throw Error('Seed mode requires the disposable MongoDB server');
+    const {seedPreview}=await import('./seed-preview.mjs');
+    await seedPreview(port,marker,child);
+  } catch(error) {
+    console.error('Preview seed failed',error);
+    process.exitCode=1;
+    child.kill('SIGTERM');
+  }
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DemoBadge } from "@/components/Ui";
@@ -106,7 +107,7 @@ export function NoticeForm() {
         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
           Description
         </span>
-        <textarea
+        <Editor
           required
           rows={6}
           value={description}

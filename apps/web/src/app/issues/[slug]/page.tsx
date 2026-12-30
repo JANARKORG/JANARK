@@ -1,3 +1,4 @@
+import { RichText, Backlinks } from "@/components/communication/Editor";
 import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { AuthorLink } from "@/components/AuthorLink";
 import { civicAuthorsReady } from "@/lib/identity";
@@ -98,8 +99,8 @@ export default async function IssueDetailPage({ params }: Props) {
           Summary
         </h2>
         <p className="mt-2 text-base leading-relaxed text-navy/90">
-          {issue.summary}
-        </p>
+          <RichText text={issue.summary}/></p>
+      <Backlinks kind="issue" id={slug}/>
         {issue.mediaUrl ? (
           <div className="mt-5 overflow-hidden">
             <MediaViewer

@@ -11,6 +11,12 @@ Checked items passed the original local reproduction or the documented alternati
 | [P2 · Medium](#p2-medium) | 17 | Check mobile browsers, screen readers and real clipboard permissions. |
 | [P3 · Low](#p3-low) | 3 | Review streamed missing-page status against deployment requirements. |
 
+### Blocker and high-priority retest · 30 Dec
+
+All 19 original blocker and high findings have local regression coverage. The first vote run exposed a stale header selector after the account menu redesign and a genuine session hydration mismatch. The updated test verifies the current profile link and still asserts that no previous selection survives. The verified-session run also caught a comment editor hydration mismatch. Both components now wait for hydration before exposing session-specific UI.
+
+Latest local results across seven Chromium suites were 16 vote, 16 recovery, 3 race, 6 media, 1 layout, 5 navigation and 1 comment case passing. The separate two-account test used real local HTTP sessions with synthetic development OTPs, one browser context, two tabs and an actual ballot replay. It passed after logout, account change and reload. No production identity or external SMS was used. Provider, staging, physical device and assistive technology checks remain open.
+
 ### P1 follow-up · 30 Dec
 
 All 18 P1 findings have local fixes. The second pass found additional edge cases behind the original checked items.
@@ -37,13 +43,14 @@ Priorities map to severity in the [four-pass QA report](qa-preview-2026-12-29.md
 
 ### Regression checks
 
-Run these from Janark against the isolated fictional preview started with `npm run dev:preview`. The six preview suites cover 46 test cases. Use the individual acceptance criteria for cases outside their coverage.
+Run these from Janark against the isolated fictional preview started with `npm run dev:preview`. The seven preview suites cover 48 test cases. Use the individual acceptance criteria for cases outside their coverage.
 
 | Cases | Command |
 |---|---|
 | Search links, category history, discussion drafts and hashtags | `node scripts/validate-preview-navigation.mjs` |
 | V1, V2, V3, D2 | `node scripts/validate-preview-vote-ui.mjs` |
-| H1–H7, F1–F3, A3, D1, D6 | `node scripts/validate-preview-recovery.mjs` |
+| Comment drafts, avatars, reply failure and identity | `node scripts/validate-preview-comment-ui.mjs` |
+| H1–H7, F1–F3, A3, D1, D6, Pulse retry | `node scripts/validate-preview-recovery.mjs` |
 | A1, A4, A6 | `node scripts/validate-preview-layout.mjs` |
 | H8–H10 | `node scripts/validate-preview-races.mjs` |
 | M2, M3, S1–S3 | `node scripts/validate-preview-media.mjs` |

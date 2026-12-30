@@ -23,7 +23,7 @@ export async function handle(req:Request) {
     const access=capabilities(context);
     const path=new URL(req.url).pathname;
     if(path==='/api/communities/availability') return Response.json({
-      communities:'browse' in access.communities && !!access.communities.browse,events:'browse' in access.events && !!access.events.browse,expiresAt:context.policy.environments.development.expiresAt
+      communities:'browse' in access.communities && !!access.communities.browse,events:'browse' in access.events && !!access.events.browse,registry:true,exits:'exits' in access && !!access.exits,actions:{communities:access.communities,events:access.events},expiresAt:context.policy.environments.development.expiresAt
     },{headers:{'Cache-Control':'no-store'}});
     db=new Database(join(root,'local.db'),{fileMustExist:true});
     db.pragma('foreign_keys=ON');

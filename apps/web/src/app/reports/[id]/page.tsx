@@ -1,8 +1,10 @@
+import { RichText, Backlinks } from "@/components/communication/Editor";
 import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { hasLinkedAuthor } from "@/lib/identity";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { AdSlot } from "@/components/ads/AdSlot";
 import { ReportActions } from "@/components/ReportActions";
 import { ReportOwnControls } from "@/components/ReportOwnControls";
 import { AuthorLink } from "@/components/AuthorLink";
@@ -55,8 +57,8 @@ export default async function ReportDetailPage({ params }: Props) {
         body={report.body}
       />
       <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-        {report.body}
-      </p>
+        <RichText text={report.body}/></p>
+      <Backlinks kind="report" id={report.id}/>
       {report.mediaUrl ? (
         <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
           {report.mediaType === "video" ? (
@@ -85,6 +87,7 @@ export default async function ReportDetailPage({ params }: Props) {
       <div className="mt-4 border-t border-line pt-2">
         <ReportActions reportId={report.id} />
       </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }

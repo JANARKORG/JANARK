@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -254,7 +255,7 @@ function DraftComposer() {
 
       <label className="block">
         <span className="sr-only">Context</span>
-        <textarea
+        <Editor
           rows={3}
           value={draft.description}
           onChange={(e) => patch({ description: e.target.value })}

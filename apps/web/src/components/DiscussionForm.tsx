@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthModal";
@@ -20,7 +21,7 @@ export function DiscussionForm({ issueSlug }: { issueSlug: string }) {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!body.trim() && !mediaUrl.trim()) return;
+    if (saving || !body.trim()) return;
     if (!acceptedTerms) {
       setError("Accept the Civic Posting Terms & Conditions to publish.");
       return;
@@ -50,6 +51,10 @@ export function DiscussionForm({ issueSlug }: { issueSlug: string }) {
         setError(data.error ?? "Failed");
         return;
       }
+      if (!data?.discussion?.id || data.discussion.issueSlug !== issueSlug) {
+        setError("Posting could not be confirmed. Check the conversation before retrying.");
+        return;
+      }
       setBody("");
       setMediaUrl("");
       setAcceptedTerms(false);
@@ -67,8 +72,8 @@ export function DiscussionForm({ issueSlug }: { issueSlug: string }) {
       className="space-y-3 border-t border-line pt-6"
     >
       {error && <p className="text-sm text-danger">{error}</p>}
-      <textarea
-        required={!mediaUrl.trim()}
+      <Editor
+        required
         rows={3}
         value={body}
         onChange={(e) => setBody(e.target.value)}

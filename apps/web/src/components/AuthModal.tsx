@@ -238,7 +238,7 @@ const subscribeToMount = () => () => {};
 export function useHydratedSession() {
   const auth = useAuth();
   const mounted = useSyncExternalStore(subscribeToMount, () => true, () => false);
-  return { session: auth.session, sessionReady: mounted && auth.sessionReady };
+  return { session: mounted && auth.sessionReady ? auth.session : null, sessionReady: mounted && auth.sessionReady };
 }
 
 export function DraftSessionCheck() {

@@ -1,0 +1,48 @@
+{
+  "sources": [],
+  "stories": [],
+  "institutions": [
+    {
+      "id":"consumer-affairs",
+      "name":"Department of Consumer Affairs",
+      "type":"Central department",
+      "jurisdiction":"India",
+      "aliases":["refund","faulty product","shopping","consumer complaint","defective goods","seller"],
+      "service":"Consumer protection",
+      "overview":"Use the National Consumer Helpline to raise a problem with goods or services.",
+      "steps":"Choose a grievance channel on the helpline site. Keep purchase details and any complaint reference for follow-up.",
+      "channel":"National Consumer Helpline",
+      "url":"https://consumerhelpline.gov.in/public/",
+      "reviewed":"2026-12-30",
+      "status":"verified"
+    },
+    {
+      "id":"public-grievances",
+      "name":"Ministry of Personnel, Public Grievances and Pensions",
+      "type":"Central ministry",
+      "jurisdiction":"India",
+      "aliases":["complaint","government service","delay","CPGRAMS","grievance"],
+      "service":"Public grievances",
+      "overview":"CPGRAMS routes public service complaints to participating ministries, departments and states.",
+      "steps":"Check coverage, sign in and choose Lodge Public Grievance. Save the registration number to check status. Use the separate RTI route for information requests.",
+      "channel":"CPGRAMS",
+      "url":"https://pgportal.gov.in/",
+      "reviewed":"2026-12-30",
+      "status":"verified"
+    },
+    {
+      "id":"personnel-training",
+      "name":"Department of Personnel and Training",
+      "type":"Central department",
+      "jurisdiction":"India",
+      "aliases":["RTI","right to information","information access","public records","appeal"],
+      "service":"Access to information",
+      "overview":"RTI Online supports information requests and first appeals for participating central public authorities.",
+      "steps":"Check that the authority is listed before submitting a request. State government requests, including Delhi, need the relevant state route.",
+      "channel":"RTI Online",
+      "url":"https://rtionline.gov.in/",
+      "reviewed":"2026-12-30",
+      "status":"verified"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { getVoterKey } from "@/lib/client-id";
+import { AdSlot } from "@/components/ads/AdSlot";
 import { MemeCard, type MemeCardData } from "@/components/MemeCard";
 import { portalHref } from "@/lib/paths";
 
@@ -66,6 +67,7 @@ export default function MemeDetailPage() {
           </a>
         </p>
       )}
+      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }

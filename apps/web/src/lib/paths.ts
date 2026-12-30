@@ -2,6 +2,8 @@
 export const PORTAL_BASE = "/unreleased";
 
 const PORTAL_ROOTS = new Set([
+  "messages",
+  "notifications",
   "explore",
   "communities",
   "events",

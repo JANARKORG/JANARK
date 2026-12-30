@@ -22,7 +22,11 @@ const deny=(status,code)=>Response.json({code},{status,headers:{'Cache-Control':
 export async function participationRoute(req,host) {
   try {
     const url=new URL(req.url);
-    if(url.search && (req.method!=="GET" || [...url.searchParams.keys()].some(k=>!["cursor","limit"].includes(k)))) return deny(400,'INVALID_INPUT');
+    const params=url.searchParams;
+    const allowed=["cursor","limit"];
+    if(url.pathname==="/api/communities/mine")allowed.push("following");
+    if(url.search && (req.method!=="GET" || [...params.keys()].some(k=>!allowed.includes(k) || params.getAll(k).length!==1) ||
+        (params.has("following") && params.get("following")!=="1"))) return deny(400,'INVALID_INPUT');
     const {pathname}=url;
     const {db,context,resolveSessionFromRequest,guardAnonymousWrite}=host;
     if(req.method==='GET') {
@@ -30,7 +34,7 @@ export async function participationRoute(req,host) {
       const requests=pathname.match(/^\/api\/communities\/([a-zA-Z0-9_-]{1,100})\/manage\/requests$/);
       if(!mine && !requests) return deny(404,'NOT_FOUND');
       const session=await resolveSessionFromRequest(req);
-      return privateView({db,context,session,cursorKey:host.cursorKey},{cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')??'20',view:mine?.[1]??'requests',publicId:requests?.[1]});
+      return privateView({db,context,session,cursorKey:host.cursorKey},{following:params.has("following"),cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')??'20',view:mine?.[1]??'requests',publicId:requests?.[1]});
     }
     const route=routes.find(r=>r.method===req.method && r.pattern.test(pathname));
     if(!route) return deny(404,'NOT_FOUND');

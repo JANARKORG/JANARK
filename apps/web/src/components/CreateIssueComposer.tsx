@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -291,7 +292,7 @@ function DraftComposer() {
 
       <CreateSpacer size="sm" />
 
-      <textarea
+      <Editor
         rows={3}
         value={draft.summary}
         onChange={(e) => patch({ summary: e.target.value })}

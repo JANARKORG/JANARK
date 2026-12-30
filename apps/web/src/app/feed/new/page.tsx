@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor } from "@/components/communication/Editor";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -32,6 +33,7 @@ function DiscussionDraft() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (!acceptedTerms) {
       setError("Accept the Civic Posting Terms & Conditions to publish.");
       return;
@@ -67,7 +69,10 @@ function DiscussionDraft() {
           : data.discussion?.publicId
             ? `/p/${data.discussion.publicId}`
             : "/feed";
-      if (!data.discussion?.id) throw new Error("Missing discussion ID");
+      if (!data.discussion?.id || !data.discussion.publicId || href !== "/p/" + data.discussion.publicId) {
+        setError("Publishing could not be confirmed. Check your profile before retrying.");
+        return;
+      }
       clearDraft();
       router.push(portalHref(href));
     } catch {
@@ -128,7 +133,7 @@ function DiscussionDraft() {
           <span className="text-xs font-semibold uppercase tracking-wider text-muted">
             Your thoughts
           </span>
-          <textarea
+          <Editor
             required
             rows={5}
             value={body}

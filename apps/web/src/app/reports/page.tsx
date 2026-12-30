@@ -5,6 +5,10 @@ import { reportLevels } from "@/lib/report-levels";
 import { useBrowseFilter } from "@/components/useBrowseFilter";
 import Link from "next/link";
 import { Suspense } from "react";
+import {
+  FeedAdBreak,
+  useFeedAdBreakIndexes,
+} from "@/components/ads/FeedAdBreak";
 import { portalHref } from "@/lib/paths";
 
 type Report = {
@@ -35,6 +39,7 @@ function Browse() {
   const { items: reports, load, loading, failure } =
     usePublicList<Report>("/api/reports?" + params, "reports");
 
+  const adBreaks = useFeedAdBreakIndexes(reports.length, `${type}|${level}|${q}`);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -108,8 +113,9 @@ function Browse() {
             </p>
           )
         )}
-        {reports.map((r) => (
+        {reports.map((r, index) => (
           <div key={r.id}>
+            <FeedAdBreak index={index} breakIndexes={adBreaks} />
           <Link
             href={portalHref(`/reports/${r.id}`)}
             className="block py-5 transition hover:bg-sand/40"

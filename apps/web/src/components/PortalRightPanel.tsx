@@ -1,5 +1,6 @@
 "use client";
 
+import { AdSlot } from "@/components/ads/AdSlot";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -19,6 +20,23 @@ function activityLabel(count: number) {
   }
   if (count === 1) return copy.activityOnePost;
   return fill(copy.activityPosts, { count });
+}
+
+function SidebarAds() {
+  return (
+    <>
+      <AdSlot placement="sidebar" className="shrink-0" />
+      <AdSlot placement="sidebar-below-trending" className="shrink-0" />
+    </>
+  );
+}
+
+export function AdRail() {
+  return (
+    <aside aria-label="Advertisements" className="hidden w-52 shrink-0 flex-col overflow-y-auto border-l border-line px-3 py-4 lg:flex empty:lg:hidden">
+      <SidebarAds />
+    </aside>
+  );
 }
 
 export function PortalRightPanel({ discoveryRef, detailRails, showDonation }: {
@@ -136,6 +154,7 @@ export function PortalRightPanel({ discoveryRef, detailRails, showDonation }: {
       )}
 
       <div className="shrink-0" ref={discoveryRef} />
+      <SidebarAds />
       {showDonation && (
         <section aria-label="Support Janark" className="mt-5 shrink-0 border-t border-line py-4 text-navy">
           <h2 className="font-display text-xl">Support Janark</h2>

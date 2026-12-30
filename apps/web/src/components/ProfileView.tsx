@@ -262,6 +262,7 @@ function ProfileContent({ anonId, retry }: { anonId: string; retry: () => void }
               </p>
             ) : null}
           </div>
+          {process.env.NEXT_PUBLIC_JANARK_COMMUNICATION_PREVIEW==="1" && !isSelf && <Link className="rounded-lg border border-line px-3 py-2 text-sm font-semibold" href={portalHref("/messages/new/"+profile.anonId)}>Message</Link>}
           <FollowButton
             key={`${anonId}-${viewerFollows}`}
             targetAnonId={profile.anonId}

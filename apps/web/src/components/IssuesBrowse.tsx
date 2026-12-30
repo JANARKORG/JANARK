@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import {
+  FeedAdBreak,
+  useFeedAdBreakIndexes,
+} from "@/components/ads/FeedAdBreak";
 import { Stars } from "@/components/Ui";
 import { IconSearch, IconX } from "@/components/Icons";
 import { portalHref } from "@/lib/paths";
@@ -36,6 +40,10 @@ export function IssuesBrowse({ issues }: { issues: IssueListItem[] }) {
     });
   }, [issues, q, category]);
 
+  const adBreaks = useFeedAdBreakIndexes(
+    filtered.length,
+    `${category}|${q.trim().toLowerCase()}`,
+  );
 
   return (
     <>
@@ -113,8 +121,9 @@ export function IssuesBrowse({ issues }: { issues: IssueListItem[] }) {
         </p>
       ) : (
         <div className="mt-6 divide-y divide-line border-y border-line">
-          {filtered.map((issue) => (
+          {filtered.map((issue, index) => (
             <div key={issue.slug}>
+              <FeedAdBreak index={index} breakIndexes={adBreaks} />
               <Link
                 href={portalHref(`/issues/${issue.slug}`)}
                 className="block py-5 transition hover:bg-sand/30"

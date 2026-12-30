@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { HashtagFilter } from "@/components/HashtagFilter";
 import { IconFilter, IconSearch, IconX } from "@/components/Icons";
@@ -99,26 +99,19 @@ function DashboardInner() {
   const city = searchParams.get("city") || "";
 
   const [q, setQ] = useState(qParam);
-  const [data, setData] = useState<DashboardPayload | null>(null);
+  const [previousQuery, setPreviousQuery] = useState(qParam);
+  if (previousQuery !== qParam) {
+    setPreviousQuery(qParam);
+    setQ(qParam);
+  }
+  const [snapshot, setSnapshot] = useState<{query: string; data: DashboardPayload} | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
   const [locations, setLocations] = useState(EMPTY_LOCATIONS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const { prefs } = usePreferences();
 
-  const activityRows = useMemo(() => {
-    const rows = data?.activity ?? [];
-    if (!prefs.activityChronological) return rows;
-    return [...rows].sort((a, b) => {
-      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return tb - ta;
-    });
-  }, [data?.activity, prefs.activityChronological]);
-
-  useEffect(() => {
-    setQ(qParam);
-  }, [qParam]);
 
   const queryString = useMemo(() => {
     const p = new URLSearchParams();
@@ -131,6 +124,17 @@ function DashboardInner() {
     if (city) p.set("city", city);
     return p.toString();
   }, [kind, tag, qParam, country, state, district, city]);
+
+  const data = snapshot?.query === queryString ? snapshot.data : null;
+  const activityRows = useMemo(() => {
+    const rows = data?.activity ?? [];
+    if (!prefs.activityChronological) return rows;
+    return [...rows].sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [data?.activity, prefs.activityChronological]);
 
   const hasFilters =
     Boolean(tag || qParam || country || state || district || city) ||
@@ -167,15 +171,23 @@ function DashboardInner() {
   }, [pathname, router]);
 
   const load = useCallback(async () => {
+    activeRequest.current?.abort();
+    const request = new AbortController();
+    activeRequest.current = request;
     setLoading(true);
-    setError(null);
     try {
       const res = await fetch(`/api/dashboard?${queryString}`, {
         cache: "no-store",
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
       });
+      if (!res.ok) throw new Error();
       const json = (await res.json()) as DashboardPayload;
-      if (!res.ok) throw new Error("Could not load dashboard");
-      setData(json);
+      if (request.signal.aborted) return;
+      if (!json?.stats || ![json.topIssues, json.topReports, json.topDemands, json.activity,
+        json.hotFeed, json.trends, json.states, json.hashtags].every(rows =>
+          Array.isArray(rows) && rows.every(row => row && typeof row === "object"))) throw new Error();
+      setSnapshot({query: queryString, data: json});
+      setError(null);
       if (json.locations) {
         setLocations({
           countries: json.locations.countries?.length
@@ -186,17 +198,21 @@ function DashboardInner() {
           cities: json.locations.cities ?? [],
         });
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
+    } catch {
+      if (!request.signal.aborted) setError("Pulse is temporarily unavailable.");
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, [queryString]);
 
   useEffect(() => {
-    load();
+    const initial = setTimeout(load, 0);
     const t = setInterval(load, 20000);
-    return () => clearInterval(t);
+    return () => {
+      activeRequest.current?.abort();
+      clearTimeout(initial);
+      clearInterval(t);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -235,7 +251,7 @@ function DashboardInner() {
   );
 
   const empty =
-    !loading &&
+    !error && !loading &&
     data &&
     data.topIssues.length === 0 &&
     data.topReports.length === 0 &&
@@ -488,7 +504,12 @@ function DashboardInner() {
         </div>
       )}
 
-      {error && <p className="mt-6 text-sm text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-6 text-sm text-danger">
+          {error} {data && "Showing the last available results."}{" "}
+          <button type="button" className="underline" disabled={loading} onClick={() => void load()}>Retry</button>
+        </p>
+      )}
       {loading && !data && (
         <p className="mt-10 text-sm text-muted">Loading signal…</p>
       )}

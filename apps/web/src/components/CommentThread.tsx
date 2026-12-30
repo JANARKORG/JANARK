@@ -1,5 +1,6 @@
 "use client";
 
+import { Editor, RichText } from "@/components/communication/Editor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useHydratedSession } from "@/components/AuthModal";
 import { Avatar } from "./ProfileAvatar";
@@ -439,7 +440,7 @@ function Composer({ mode, value, setValue, media, setMedia, busy, sending, send,
         event.preventDefault();
         if (canSend) send();
       }}>
-      <textarea aria-label={label} placeholder={label + "…"} rows={mode === "edit" ? 2 : 1}
+      <Editor aria-label={label} placeholder={label + "…"} rows={mode === "edit" ? 2 : 1}
         autoFocus={mode !== "comment"} disabled={sending}
         value={value} onChange={e => setValue(e.target.value)}
         className="block max-h-48 min-h-10 w-full resize-y bg-transparent py-2 text-base leading-6 text-foreground outline-none placeholder:text-muted [field-sizing:content]" />
@@ -556,7 +557,7 @@ function CommentItem({ comment, depth, actions }: { comment: Comment; depth: num
               send={() => actions.saveEdit(id)} cancel={() => actions.startEdit(null)} />
           ) : (
             <>
-              {comment.body && <p className="whitespace-pre-wrap text-[15px] leading-6 text-foreground [overflow-wrap:anywhere]">{comment.body}</p>}
+              {comment.body && <p className="whitespace-pre-wrap text-[15px] leading-6 text-foreground [overflow-wrap:anywhere]"><RichText text={comment.body}/></p>}
               {comment.mediaUrl && <div className="mt-2 max-w-sm overflow-hidden rounded-lg">
                 <MediaViewer url={comment.mediaUrl} mediaType={comment.mediaType as MediaType} compact alt="Comment media" />
               </div>}

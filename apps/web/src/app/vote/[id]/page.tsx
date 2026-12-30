@@ -1,3 +1,4 @@
+import { RichText, Backlinks } from "@/components/communication/Editor";
 import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { AuthorLink } from "@/components/AuthorLink";
 import { civicAuthorsReady } from "@/lib/identity";
@@ -6,6 +7,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { mapProposal } from "@/lib/services";
+import { AdSlot } from "@/components/ads/AdSlot";
 import { VoteForm } from "@/components/VoteForm";
 import { NonBindingLabel } from "@/components/Ui";
 import { EngageBar } from "@/components/EngageBar";
@@ -45,8 +47,8 @@ export default async function VotePage({ params }: Props) {
       <NonBindingLabel className="mt-3" />
 
       <p className="mt-4 text-base leading-relaxed text-navy/90">
-        {proposal.description}
-      </p>
+        <RichText text={proposal.description}/></p>
+      <Backlinks kind="vote" id={proposal.id}/>
 
       {proposal.mediaUrl ? (
         <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
@@ -153,6 +155,7 @@ export default async function VotePage({ params }: Props) {
           ))}
         </ul>
       </section>
+      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }

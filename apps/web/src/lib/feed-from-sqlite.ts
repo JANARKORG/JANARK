@@ -130,39 +130,41 @@ export async function loadFeedFromSqlite(
   const tag = opts.tag?.trim() ?? "";
   const typeRaw = opts.typeRaw ?? "all";
 
+  // Keep the candidate boundary stable when many posts share a timestamp.
+  const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
   const columns = await feedColumns();
   const [issues, demands, reports, proposals, notices, shares, memes] =
     await Promise.all([
       wantType(typeRaw, "issue")
-        ? prisma.issue.findMany({ orderBy: { createdAt: "desc" }, take })
+        ? prisma.issue.findMany({ orderBy, take })
         : Promise.resolve([]),
       wantType(typeRaw, "petition")
         ? prisma.publicDemand.findMany({
-            where: { id: opts.entityId }, orderBy: { createdAt: "desc" }, take,
+            where: { id: opts.entityId }, orderBy, take,
             select: { ...cardFields, ask: true, category: true, supportCount: true, ...columns.history },
           })
         : Promise.resolve([]),
       wantType(typeRaw, "report")
         ? prisma.citizenReport.findMany({
-            where: { id: opts.entityId }, orderBy: { createdAt: "desc" }, take,
+            where: { id: opts.entityId }, orderBy, take,
             select: { ...cardFields, type: true, upvotes: true, ...columns.tags },
           })
         : Promise.resolve([]),
       wantType(typeRaw, "proposal")
-        ? prisma.proposal.findMany({ where: { id: opts.entityId }, orderBy: { createdAt: "desc" }, take })
+        ? prisma.proposal.findMany({ where: { id: opts.entityId }, orderBy, take })
         : Promise.resolve([]),
       wantType(typeRaw, "notice")
-        ? prisma.notice.findMany({ orderBy: { createdAt: "desc" }, take })
+        ? prisma.notice.findMany({ orderBy, take })
         : Promise.resolve([]),
       wantType(typeRaw, "share")
         ? prisma.communityShare.findMany({
-            orderBy: { createdAt: "desc" },
+            orderBy,
             take,
           })
         : Promise.resolve([]),
       wantType(typeRaw, "meme")
         ? prisma.meme.findMany({
-            orderBy: { createdAt: "desc" },
+            orderBy,
             take,
             include: { tags: { include: { hashtag: true } } },
           })
@@ -423,7 +425,7 @@ export async function loadFeedFromSqlite(
   cards.sort((a, b) => {
     const ta = new Date(a.createdAt ?? 0).getTime();
     const tb = new Date(b.createdAt ?? 0).getTime();
-    return tb - ta;
+    return tb - ta || String(b._id).localeCompare(String(a._id));
   });
 
   return cards.filter((card) => matchesLoc(card, opts)).slice(0, take);

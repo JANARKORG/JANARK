@@ -18,6 +18,8 @@ export function useFeedAdBreakIndexes(
   useEffect(() => {
     const choices = AD_CONFIG.feedAdIntervalChoices;
     if (
+      !AD_CONFIG.isDev ||
+      !AD_CONFIG.showPlaceholdersInDev ||
       itemCount <= 0 ||
       !choices?.length ||
       !AD_CONFIG.placements["feed-middle"]?.enabled
@@ -27,7 +29,8 @@ export function useFeedAdBreakIndexes(
     }
 
     const next: number[] = [];
-    let cursor = 0;
+    let cursor = AD_CONFIG.feedMiddleAfterIndex;
+    if (cursor > 0 && cursor < itemCount) next.push(cursor);
     while (cursor < itemCount) {
       const gap =
         choices[Math.floor(Math.random() * choices.length)] ?? choices[0]!;

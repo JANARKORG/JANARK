@@ -55,7 +55,21 @@ function AdPlaceholder({
   );
 }
 
+// Layout previews never mount a provider or record an impression.
 export function AdSlot({ placement, className = "" }: AdSlotProps) {
+  const config = AD_PLACEMENTS[placement];
+  if (!AD_CONFIG.isDev || !AD_CONFIG.showPlaceholdersInDev || !config?.enabled) return null;
+  const compact = placement === "sidebar" || placement === "sidebar-below-trending";
+  return (
+    <AdPlaceholder
+      placement={placement}
+      className={compact ? "my-2! py-2! " + className : className}
+      reservedHeight={compact ? 80 : config.reservedHeight}
+    />
+  );
+}
+
+export function ProviderAdSlot({ placement, className = "" }: AdSlotProps) {
   const config = AD_PLACEMENTS[placement];
   const impressed = useRef(false);
 

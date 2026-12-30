@@ -24,3 +24,12 @@ export function liveJson(
     headers: { ...LIVE, ...(init?.headers ?? {}) },
   });
 }
+
+/** Never expose driver errors or mistake a failed read for an empty collection. */
+export function temporarilyUnavailable(area: string, cause: unknown) {
+  console.warn("[unavailable]", area, cause instanceof Error ? cause.name : "unknown");
+  return liveJson(
+    { code: "SERVICE_UNAVAILABLE", error: area + " temporarily unavailable. Please try again." },
+    { status: 503, headers: { "Retry-After": "15" } },
+  );
+}

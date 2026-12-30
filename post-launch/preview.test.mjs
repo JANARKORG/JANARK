@@ -34,6 +34,16 @@ test('real Janark OTP, UI submission, independent review, scoped links and priva
  assert.equal((await owner.request.get(origin+'/api/communities/availability')).status(),200);
  const user=await login(owner,'0000000001');
  await login(review,'0000000000');
+ const message={body:'Synthetic comment',acceptedTerms:true,termsVersion:'2026-07-21.3'};
+ await api(owner,'discussions',message,'POST',400);
+ await api(owner,'discussions',{...message,issueSlug:'missing-'+nonce},'POST',404);
+ await api(owner,'discussions',{...message,feedPostId:'000000000000000000000001'},'POST',404);
+ const discussion=await api(owner,'discussions',{...message,title:'Test discussion '+nonce},'POST',201);
+ assert.equal(discussion.discussion.href,'/p/'+discussion.discussion.publicId);
+ const parent=discussion.discussion.feedPostId;
+ await api(owner,'discussions',{...message,feedPostId:parent,issueSlug:'missing'},'POST',400);
+ const reply=await api(owner,'discussions',{...message,feedPostId:parent},'POST',201);
+ assert.equal(reply.discussion.feedPostId,parent);
  const p=await owner.newPage();
  const errors=[];
  p.setDefaultTimeout(8000);
@@ -74,6 +84,10 @@ test('real Janark OTP, UI submission, independent review, scoped links and priva
  assert.equal((await info(member,'communities',g)).links.length,0);
  await action(owner,'communities',g,'accept',{other:e});
  assert.equal((await info(member,'communities',g)).links[0].publicId,e);
+ const before=await b.newContext();
+ await login(before,'0000000002');
+ const initial=await api(before,'communities/mine',undefined,'GET');
+ await before.close();
  const m=await member.newPage();
  m.setDefaultTimeout(8000);
  await m.setViewportSize({width:360,height:800});
@@ -87,7 +101,13 @@ test('real Janark OTP, UI submission, independent review, scoped links and priva
  await m.getByPlaceholder('6-digit OTP').fill(code);
  await m.getByRole('dialog').getByRole('button',{name:'Log in',exact:true}).click();
  await button(m,'Confirm').waitFor();
- assert.equal((await api(member,'communities/mine',undefined,'GET')).items.length,0);
+ const memberships=await api(member,'communities/mine',undefined,'GET');
+ assert.deepEqual(memberships.items,initial.items);
+ assert.ok(!memberships.items.some(item=>item.publicId===g));
+ const afterLogin=await info(member,'communities',g);
+ assert.equal(afterLogin.member,false);
+ assert.equal(afterLogin.following,false);
+ assert.equal(afterLogin.request,undefined);
  await button(m,'Confirm').click();
  await button(m,'Leave').waitFor();
  await go(m,'events/'+e);
@@ -137,14 +157,37 @@ test('approved registration, moderation, privacy and transfer on real routes',as
    await post(r,k,{id:draft.id,version:2,action:'approveDraft',slug,reason:'Test policy'});
    return draft.id;
  }
- const model={name:'Test group',description:'Synthetic test',membership:'approval',scope:'none',purpose:'interest',category:'health',rules:'No spam'};
+ const model={name:'Ward health volunteers '+nonce,description:'Synthetic fixture for arranging public health outreach.',membership:'approval',scope:'ward',place:'test-ward',purpose:'geographic',category:'health',rules:'No spam'};
  const g=await publish(group,model,'local-'+nonce);
- const g2=await publish(group,model,'other-'+nonce);
+ const g2=await publish(group,{...model,name:'Accessible streets '+nonce,category:'accessibility',place:'test-city',scope:'city'},'other-'+nonce);
+ const ballotTitle='Cross community ballot '+nonce;
+ const {proposal}=await api(a,'proposals',{title:ballotTitle,description:'Should the sample crossing be moved?',
+   voteType:'preference',options:['Yes','No','Abstain'],acceptedTerms:true,termsVersion:'2026-07-21.3'},'POST',201);
+ const search=await api(b,'communication',{op:'search',trigger:'./',type:'vote',q:ballotTitle});
+ const target=search.items.find(x=>x.label===ballotTitle);
+ assert.ok(target);
+ const voteKey=randomUUID();
+ for(const id of [g,g2]){
+   await act(a,group,id,'record',{url:target.id});
+   const record=(await get(b,group,id)).entries.find(x=>x.url==='/vote/'+proposal.id);
+   assert.ok(record);
+   const route='votes/'+record.url.split('/').at(-1);
+   const response=await b.request.post(origin+'/api/'+route,{
+     headers:{...header,'Idempotency-Key':voteKey},data:{choice:'Yes',definitionId:proposal.ballot.definitionId}});
+   assert.equal(response.status(),200);
+   const receipt=await response.json();
+   assert.equal(receipt.replayed,id===g2);
+   assert.equal(receipt.liveVotes,1);
+   assert.doesNotMatch(JSON.stringify(receipt),/"(voterKey|choice|phoneHash)"/);
+ }
  const {notice}=await api(a,'notices',{title:'Synthetic notice '+nonce,description:'Fixture',acceptedTerms:true,termsVersion:'2026-07-21.3'},'POST',201);
  await act(a,group,g,'record',{url:notice.publicId});
+ await act(a,group,g2,'record',{url:notice.publicId});
  const entry=(await get(b,group,g)).entries.find(x=>x.kind==='record');
  assert.equal(entry.url,'/notice/'+notice.id);
+ await act(a,group,g2,'hide',{entryId:entry.id},404);
  await act(a,group,g,'hide',{entryId:entry.id});
+ assert.ok((await get(b,group,g2)).entries.some(x=>x.url===entry.url));
  assert.ok(!(await get(b,group,g)).entries.some(x=>x.id===entry.id));
  const original=(await api(a,'notices',undefined,'GET')).notices.find(n=>n.publicId===notice.publicId);
  assert.equal(original.id,notice.id);
@@ -157,8 +200,12 @@ test('approved registration, moderation, privacy and transfer on real routes',as
  assert.equal((await get(b,group,g)).owner,false);
  await act(b,group,g,'acceptTransfer');
  assert.equal((await get(b,group,g)).owner,true);
+ assert.equal((await get(b,group,g)).mod,true);
+ const decisions=group+'/'+g+'/manage/requests';
+ await api(a,decisions,undefined,'GET',403);
+ assert.deepEqual((await api(b,decisions,undefined,'GET')).items,[]);
  await act(a,group,g,'rules',{text:'Forbidden'},403);
- const data={title:'Consultation',purpose:'Synthetic test',format:'consultation',startsAt:'2030-01-01T10:00',endsAt:'2030-01-01T12:00',
+ const data={title:'Ward access consultation '+nonce,purpose:'Test public hearing on accessible routes.',format:'consultation',startsAt:'2030-01-01T10:00',endsAt:'2030-01-01T12:00',
    publicArea:'Test area',guidelines:'Test',accessibility:'Test',safety:'Test',claimStatus:'unknown',registration:'approval',capacity:'1',provenance:'citizen'};
  const e=await publish(event,data);
  for(const [id,owner] of [[g,b],[g2,a]]){
@@ -181,7 +228,7 @@ test('approved registration, moderation, privacy and transfer on real routes',as
  await api(b,event+'/'+e+'/registration',{},'DELETE');
  await post(r,event,{action:'restore',id:e,caseId:complaint.id,reason:'Conflict'},403);
  await post(r2,event,{action:'restore',id:e,caseId:complaint.id,reason:'Independent review'});
- const protest=await publish(event,{...data,format:'sit-in',registration:'none'});
+ const protest=await publish(event,{...data,title:'Peaceful sit-in for accessible streets '+nonce,format:'sit-in',registration:'none'});
  await api(b,event+'/'+protest+'/registration',{confirmed:true,version:1},'PUT',409);
  await act(b,event,protest,'saved',{enabled:true});
  assert.deepEqual((await get(a,event,protest)).preferences,[]);

@@ -51,8 +51,10 @@ export function directory(request,{db,context,cursorKey}) {
     if (!grants.browse || request.method!=='GET') return error(503,'CAPABILITY_OFF');
     const detail=match[2]||match[3];
     const keys=[...p.keys()];
-    if (new Set(keys).size!==keys.length || keys.some(k=>detail || !(isGroup?['limit','q','cursor','category','membership']:['limit','q','cursor','category','date']).includes(k)))
+    if (new Set(keys).size!==keys.length || keys.some(k=>detail || !(isGroup?['limit','q','cursor','category','membership','place','sort']:['limit','q','cursor','category','date','place','from','until','organiser','registration','community']).includes(k)))
       return error(400,'INVALID_INPUT');
+    if((p.has('sort')&&p.get('sort')!=='recent')||(p.has('registration')&&p.get('registration')!=='open')||
+        (p.has('community')&&(!p.get('community').trim()||p.get('community').length>100)))return error(400,'INVALID_INPUT');
     const stamp=new Date(now).toISOString();
     const args=isGroup?[stamp,stamp]:[];
     let sql=isGroup?community:event;
@@ -68,15 +70,41 @@ export function directory(request,{db,context,cursorKey}) {
     const q=(p.get('q')??'').trim().normalize('NFC');
     const limit=p.get('limit')??'20';
     if ((p.has('q') && !q) || q.length>120 || !/^([1-9]|[1-4]\d|50)$/.test(limit)) return error(400,'INVALID_INPUT');
-    if (q && !grants[isGroup?'discoverySearch':'search']) return error(503,'CAPABILITY_OFF');
+    if ((q||p.has('place')||p.has('community')) && !grants[isGroup?'discoverySearch':'search']) return error(503,'CAPABILITY_OFF');
     if(p.has('category')) {
       sql+=isGroup?' AND c.category=?':' AND r.format=?';
       args.push(p.get('category'));
     }
     if(p.has('membership')) {sql+=' AND c.membership=?';args.push(p.get('membership'))}
     if(p.has('date')) {sql+=" AND date(r.startsAt,'+330 minutes')=?";args.push(p.get('date'))}
+    if(p.has('place')){
+      const place=p.get('place').trim();
+      if(!place||place.length>100)return error(400,'INVALID_INPUT');
+      sql+=isGroup?` AND EXISTS (SELECT 1 FROM CommunityLocation l JOIN CivicPlace a ON l.placeId=a.id
+        WHERE l.communityId=c.id AND instr(lower(a.name),lower(?))>0)`:' AND instr(lower(r.publicArea),lower(?))>0';
+      args.push(place);
+    }
+    for(const [field,op] of [['from','>='],['until','<=']]){
+      if(!p.has(field))continue;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(p.get(field)))return error(400,'INVALID_INPUT');
+      sql+=" AND date(r.startsAt,'+330 minutes')"+op+"?";
+      args.push(p.get(field));
+    }
+    if(p.has('organiser')){sql+=' AND r.provenance=?';args.push(p.get('organiser'))}
+    if(p.has('registration')){
+      if(!grants.registration)return error(503,'CAPABILITY_OFF');
+      sql+=" AND r.registration=1 AND NOT e.sensitive AND e.schedule='scheduled' AND julianday(r.startsAt)>julianday(?)";
+      args.push(stamp);
+    }
+    if(p.has('community')){
+      if(!grants.communityLinks)return error(503,'CAPABILITY_OFF');
+      sql+=` AND EXISTS(SELECT 1 FROM EventCommunity b JOIN Community c ON c.id=b.communityId
+        WHERE b.eventId=e.id AND b.state='approved' AND c.visibility='public' AND c.state='active'
+        AND julianday(c.approvedAt)<=julianday(?) AND julianday(c.coverageUntil)>julianday(?) AND instr(lower(c.name),lower(?))>0)`;
+      args.push(stamp,stamp,p.get('community'));
+    }
     if (q) {
-      const fields=isGroup?['c.name','c.description','c.category']:['r.title','r.purpose','r.format'];
+      const fields=isGroup?['c.name','c.description','c.category']:['r.title','r.purpose','r.format','r.publicArea','r.organiserLabel'];
       const parts=fields.map(f=>'instr(lower('+f+'),lower(?))>0');
       args.push(...fields.map(()=>q));
       if(isGroup) {
@@ -88,8 +116,10 @@ export function directory(request,{db,context,cursorKey}) {
       sql+=' AND ('+parts.join(' OR ')+')';
     }
     if (!cursorKey || cursorKey.length<32) return error(503,'UNAVAILABLE');
-    const cursor=cursors(cursorKey,kind,[q,p.get("category"),p.get("membership"),p.get("date")]);
-    const order=isGroup?'name, publicId':'startsAt, publicId';
+    const cursor=cursors(cursorKey,kind,[...p].filter(([k])=>k!=="cursor"&&k!=="limit").sort());
+    const recent=isGroup&&p.get('sort')==='recent';
+    if(recent)sql=sql.replace('SELECT c.publicId','SELECT -julianday(c.approvedAt) AS recent,c.publicId');
+    const order=recent?'recent, publicId':isGroup?'name, publicId':'startsAt, publicId';
     sql='SELECT * FROM ('+sql+')';
     if (p.has('cursor')) {
       const values=cursor.decode(p.get('cursor'));
@@ -100,7 +130,7 @@ export function directory(request,{db,context,cursorKey}) {
     const rows=db.prepare(sql+' ORDER BY '+order+' LIMIT ?').all(...args,Number(limit)+1);
     const items=rows.slice(0,Number(limit)).map(row=>card(kind,row));
     const last=items.at(-1);
-    const nextCursor=rows.length>items.length?cursor.encode([isGroup?last.name:last.startsAt,last.publicId]):null;
+    const nextCursor=rows.length>items.length?cursor.encode([recent?rows[items.length-1].recent:isGroup?last.name:last.startsAt,last.publicId]):null;
     return send(200,{items,nextCursor});
   } catch {
     return error(503,'UNAVAILABLE');

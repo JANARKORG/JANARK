@@ -21,6 +21,16 @@ test('Prisma shape matches combined candidate SQL on a disposable restore',t=>{
   assert.ok(original.includes('model PhoneIdentity {'));
   const combined=original.replace('model ContentFlag {','model ContentFlag {\n  ParticipationCase ParticipationCase[]')
     .replace('model PhoneIdentity {',`model PhoneIdentity {
+  CommAccess                                                     CommAccess[]
+  CommAlert_CommAlert_actorToPhoneIdentity                       CommAlert[]            @relation("CommAlert_actorToPhoneIdentity")
+  CommAlert_CommAlert_recipientToPhoneIdentity                   CommAlert[]            @relation("CommAlert_recipientToPhoneIdentity")
+  CommBlock_CommBlock_peerToPhoneIdentity                        CommBlock[]            @relation("CommBlock_peerToPhoneIdentity")
+  CommBlock_CommBlock_accountToPhoneIdentity                     CommBlock[]            @relation("CommBlock_accountToPhoneIdentity")
+  CommPolicy                                                     CommPolicy?
+  CommReport                                                     CommReport[]
+  CommSeat                                                       CommSeat[]
+  CommThread_CommThread_recipientToPhoneIdentity                 CommThread[]           @relation("CommThread_recipientToPhoneIdentity")
+  CommThread_CommThread_senderToPhoneIdentity                    CommThread[]           @relation("CommThread_senderToPhoneIdentity")
   CivicEvent CivicEvent[]
   CommunityFollow CommunityFollow[]
   CommunityJoinRequest CommunityJoinRequest[]
@@ -32,7 +42,7 @@ test('Prisma shape matches combined candidate SQL on a disposable restore',t=>{
   ParticipationDraft ParticipationDraft[]
   ParticipationEntry ParticipationEntry[]
   RegistrationDecision RegistrationDecision[]`);
-  writeFileSync(schema,[combined,...['events','communities','shared'].map(m=>fragment(m,'models.prisma'))].join('\n'));
+  writeFileSync(schema,[combined,...['events','communities','shared','communication'].map(m=>fragment(m,'models.prisma'))].join('\n'));
   writeFileSync(config,'export default {schema:"./schema.prisma",datasource:{url:process.env.DATABASE_URL}}');
   const db=new DatabaseSync(file);
   try {

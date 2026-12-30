@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { useAuth } from "@/components/AuthModal";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { ThemePicker } from "@/components/ThemePicker";
@@ -123,6 +123,14 @@ const NAV = [
  * Requires login; values persist per anonymity ID on the server.
  */
 export function SettingsClient() {
+  const [privateExits,setPrivateExits]=useState(false);
+  useEffect(()=>{
+    if(process.env.NODE_ENV!=="development")return;
+    const controller=new AbortController();
+    fetch("/api/communities/availability",{signal:controller.signal,cache:"no-store"})
+      .then(r=>r.json()).then(v=>setPrivateExits(v.exits===true)).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
   const { session, refreshSession, openLogin } = useAuth();
   const { prefs, updatePrefs, resetPrefs, loading, canEdit } = usePreferences();
   const router = useRouter();
@@ -260,8 +268,9 @@ export function SettingsClient() {
       <Section
         id="notifications"
         title="Notifications"
-        hint="Choose which updates you want when delivery ships."
+        hint="Choose which activity you want to hear about."
       >
+        {process.env.NEXT_PUBLIC_JANARK_COMMUNICATION_PREVIEW==="1"&&<Link className="block py-3 text-sm font-semibold underline" href={portalHref("/notifications")}>Message requests and reference alerts</Link>}
         <ToggleRow
           label="Replies to my posts & comments"
           checked={prefs.notifyReplies}
@@ -290,6 +299,10 @@ export function SettingsClient() {
         title="Privacy & safety"
         hint="Keep your phone private — only your anonymity ID is public."
       >
+        {privateExits&&<div className="flex flex-wrap gap-4 py-3 text-sm font-semibold underline">
+          <Link href={portalHref("/communities/privacy")}>Manage memberships and follows</Link>
+          <Link href={portalHref("/events/privacy")}>Manage registrations and saved events</Link>
+        </div>}
         <ToggleRow
           label="Allow profile discovery"
           description="When off, author profile links are disabled while you’re logged in on this device."

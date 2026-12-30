@@ -470,6 +470,7 @@ export function VisitTelemetry() {
 
   useEffect(() => {
     if (/\/(events|communities)(\/|$)/.test(pathname)) return;
+    if (/\/(messages|notifications)(\/|$)/.test(pathname)) return;
     if (pathname === "/donate" || pathname.endsWith("/donate/") || pathname === "/unreleased/donate") return;
     if (!stateRef.current) {
       stateRef.current = createState(pathname);

@@ -1,3 +1,4 @@
+import { RichText, Backlinks } from "@/components/communication/Editor";
 import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { hasLinkedAuthor } from "@/lib/identity";
 import { capabilities } from "@/lib/capabilities";
@@ -7,6 +8,7 @@ import { petitionFields, petitionVersionsAvailable } from "@/lib/petition-read";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { AdSlot } from "@/components/ads/AdSlot";
 import { DemandActions } from "@/components/DemandActions";
 import { PetitionOwnControls } from "@/components/PetitionOwnControls";
 import { AuthorLink } from "@/components/AuthorLink";
@@ -69,8 +71,8 @@ export default async function PetitionDetailPage({ params }: Props) {
         body={demand.body}
       />}
       <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-        {demand.body}
-      </p>
+        <RichText text={demand.body}/></p>
+      <Backlinks kind="petition" id={demand.id}/>
       {demand.mediaUrl ? (
         <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">
           {demand.mediaType === "video" ? (
@@ -99,6 +101,7 @@ export default async function PetitionDetailPage({ params }: Props) {
       <div className="mt-6">
         <DemandActions key={demand.status} demandId={demand.id} supportCount={demand.supportCount} />
       </div>
+      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }
