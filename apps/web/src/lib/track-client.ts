@@ -63,6 +63,7 @@ async function flushQueue() {
  */
 export function trackClientInteraction(name: string, opts: TrackProps = {}) {
   if (typeof window === "undefined") return;
+  if ([window.location.pathname, opts.path].some(p => p && /\/(communities|events)(?:[/?]|$)/.test(p))) return;
   queue.push({
     name,
     path: opts.path ?? window.location.pathname,

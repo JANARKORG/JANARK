@@ -3,6 +3,8 @@ export const PORTAL_BASE = "/unreleased";
 
 const PORTAL_ROOTS = new Set([
   "explore",
+  "communities",
+  "events",
   "memes",
   "demands",
   "petitions",

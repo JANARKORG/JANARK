@@ -1,0 +1,61 @@
+model ParticipationCase {
+  id          String      @id
+  scope       String
+  flagId      String
+  applicant   String
+  state       String
+  reviewer    String?
+  reason      String?
+  ContentFlag ContentFlag @relation(fields: [flagId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model ParticipationCommand {
+  actor       String
+  requestKey  String
+  fingerprint String
+  result      String
+  createdAt   DateTime @default(now())
+
+  @@id([actor, requestKey])
+  @@index([createdAt], map: "ParticipationCommand_expiry")
+}
+
+model ParticipationDraft {
+  id            String        @id
+  kind          String
+  actor         String
+  data          String
+  state         String
+  version       Int           @default(1)
+  reason        String?
+  reviewer      String?
+  updatedAt     DateTime      @default(now())
+  PhoneIdentity PhoneIdentity @relation(fields: [actor], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([kind, state, actor], map: "Draft_queue")
+}
+
+model ParticipationEntry {
+  id            String        @id
+  scope         String
+  kind          String
+  author        String
+  body          String
+  url           String?
+  state         String        @default("visible")
+  createdAt     DateTime      @default(now())
+  PhoneIdentity PhoneIdentity @relation(fields: [author], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([scope, state, createdAt], map: "Entry_scope")
+}
+
+model ParticipationHistory {
+  id        Int      @id @default(autoincrement())
+  scope     String
+  action    String
+  actor     String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([scope, id], map: "ParticipationHistory_scope")
+}

@@ -93,7 +93,7 @@ export function LandingContributeActions({
   );
 }
 
-function FeedbackModal({ onClose }: { onClose: () => void }) {
+export function FeedbackModal({ onClose }: { onClose: () => void }) {
   const brand = templates.brand();
   const modal = templates.landing().contribute.feedbackModal;
   const titleId = useId();

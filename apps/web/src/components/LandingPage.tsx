@@ -210,7 +210,7 @@ export function LandingPage() {
             <span className="mx-1.5 text-line" aria-hidden>
               ·
             </span>
-            {copy.footer.support}
+            {copy.footer.support} <a href="/donate" className="underline">Support Janark</a>
           </p>
           <div className="flex items-center gap-3">
             <Link

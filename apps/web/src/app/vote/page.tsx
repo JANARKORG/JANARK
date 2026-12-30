@@ -5,10 +5,6 @@ import { useBrowseFilter } from "@/components/useBrowseFilter";
 import Link from "next/link";
 import { Suspense } from "react";
 import { NonBindingLabel } from "@/components/Ui";
-import {
-  FeedAdBreak,
-  useFeedAdBreakIndexes,
-} from "@/components/ads/FeedAdBreak";
 import { portalHref } from "@/lib/paths";
 
 type Proposal = {
@@ -39,10 +35,6 @@ function Browse() {
   const proposals = items.filter(p => (!voteType || p.voteType === voteType) &&
     (!needle || p.title.toLowerCase().includes(needle) || p.description.toLowerCase().includes(needle)));
 
-  const adBreaks = useFeedAdBreakIndexes(
-    proposals.length,
-    `${voteType}|${q}`,
-  );
 
   return (
     <div className="px-4 py-6 sm:px-6 sm:py-8">
@@ -108,9 +100,8 @@ function Browse() {
             </p>
           )
         )}
-        {proposals.map((p, index) => (
+        {proposals.map((p) => (
           <div key={p.id}>
-            <FeedAdBreak index={index} breakIndexes={adBreaks} />
           <article className="py-5">
             <Link
               href={portalHref(`/vote/${p.id}`)}

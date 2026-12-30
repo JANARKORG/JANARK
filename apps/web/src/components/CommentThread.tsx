@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "@/components/AuthModal";
+import { useAuth, useHydratedSession } from "@/components/AuthModal";
+import { Avatar } from "./ProfileAvatar";
 import { AuthorLink } from "@/components/AuthorLink";
 import { MediaAttach } from "@/components/MediaAttach";
 import { MediaViewer } from "@/components/MediaViewer";
@@ -16,14 +17,14 @@ import {
   IconDown,
   IconReply,
   IconUp,
-  IconX,
-  iconBtnClass,
+  IconUser,
 } from "@/components/Icons";
 
 type Comment = {
   id: string;
   body: string;
   authorLabel: string;
+  avatarId?: string;
   authorAnonId: string | null;
   upvotes: number;
   downvotes: number;
@@ -48,13 +49,32 @@ function countTopLevel(comments: Comment[]) {
   return comments.length;
 }
 
-export function CommentThread({
+function countReplies(items: Comment[]): number {
+  return items.reduce((total, item) =>
+    total + (item.replies?.length ? item.replies.length + countReplies(item.replies) : 0), 0);
+}
+
+export function CommentThread(props: Props) {
+  const { session, sessionReady } = useHydratedSession();
+  const viewer = sessionReady ? session?.anonId ?? null : null;
+  // Preserve a guest's draft when login succeeds. Leaving an authenticated
+  // identity discards its private editor state and isolates late responses.
+  const [scope, setScope] = useState({ viewer, revision: 0 });
+  if (scope.viewer !== viewer) {
+    setScope({ viewer, revision: scope.revision + (scope.viewer ? 1 : 0) });
+  }
+  return <Thread key={JSON.stringify([props.targetType, props.targetId, scope.revision])}
+    {...props} viewer={viewer} />;
+}
+
+function Thread({
   targetType,
   targetId,
   detail = false,
   onCountChange,
-}: Props) {
-  const { ensureAuth, session } = useAuth();
+  viewer,
+}: Props & { viewer: string | null }) {
+  const { ensureAuth } = useAuth();
   const [readState, setReadState] = useState<"loading" | "ready" | "failed">("loading");
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState("");
@@ -69,6 +89,13 @@ export function CommentThread({
   const [error, setError] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
 
+  const [sort, setSort] = useState("Newest");
+  const [limit, setLimit] = useState(10);
+  const [feedbackId, setFeedbackId] = useState<string | null>(null);
+  const [success, setSuccess] = useState("");
+  const [voting, setVoting] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(0);
+  const [posting, setPosting] = useState<string | null>(null);
   const pending = useRef<AbortController | null>(null);
   const load = useCallback(() => {
     setReadState("loading");
@@ -105,14 +132,16 @@ export function CommentThread({
       pending.current?.abort();
       window.removeEventListener("focus", refresh);
     };
-  }, [load]);
+  }, [load, viewer]);
 
   async function submit(
     body: string,
     parentId: string | null,
     media?: string,
   ) {
+    setFeedbackId(parentId);
     setError(null);
+    setSuccess("");
     if (!acceptedTerms) {
       setError("Accept the Civic Posting Terms & Conditions to comment.");
       return;
@@ -127,6 +156,7 @@ export function CommentThread({
       return;
     }
     setBusy(true);
+    setPosting(parentId ?? "root");
     try {
       const res = await fetch("/api/comments", {
         method: "POST",
@@ -150,17 +180,24 @@ export function CommentThread({
       if (!Array.isArray(data?.comments)) throw new Error();
       const list = data.comments as Comment[];
       pending.current?.abort();
+      setReadState("ready");
       setComments(list);
       onCountChange?.(countTopLevel(list));
+      setSuccess(parentId ? "Reply posted." : "Comment posted.");
       if (parentId) {
         setReplyTo(null);
         setReplyDraft("");
         setReplyMedia("");
       } else {
+        setSubmitted(n => n + 1);
+        setSort("Newest");
         setDraft("");
         setMediaUrl("");
       }
+    } catch {
+      setError("Could not confirm posting. Refresh the thread before retrying.");
     } finally {
+      setPosting(null);
       setBusy(false);
     }
   }
@@ -168,28 +205,43 @@ export function CommentThread({
   async function voteComment(id: string, choice: "upvote" | "downvote") {
     const voterKey = ensureAuth("vote on this comment");
     if (!voterKey) return;
-    const res = await fetch("/api/engage", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        targetType: "comment",
-        targetId: id,
-        choice,
-        website: "",
-      }),
-    });
-    if (res.ok) await load();
+    if (voting) return;
+    setFeedbackId(id);
+    setVoting(id);
+    setSuccess("");
+    setError(null);
+    try {
+      const res = await fetch("/api/engage", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetType: "comment",
+          targetId: id,
+          choice,
+          website: "",
+        }),
+      });
+      if (!res.ok) throw new Error();
+      await load();
+    } catch {
+      setError("Could not update your vote. Try again.");
+    } finally {
+      setVoting(null);
+    }
   }
 
   async function saveEdit(id: string) {
     const voterKey = ensureAuth("edit your comment");
     if (!voterKey) return;
+    setFeedbackId(id);
+    setSuccess("");
     if (editDraft.trim().length < 2 && !editMedia.trim()) {
       setError("Write a short comment or add a GIF");
       return;
     }
     setBusy(true);
+    setSuccess("");
     setError(null);
     try {
       const res = await fetch(`/api/comments/${id}`, {
@@ -211,9 +263,13 @@ export function CommentThread({
       if (!Array.isArray(data?.comments)) throw new Error();
       const list = data.comments as Comment[];
       pending.current?.abort();
+      setReadState("ready");
       setComments(list);
       onCountChange?.(countTopLevel(list));
       setEditingId(null);
+      setSuccess("Changes saved.");
+    } catch {
+      setError("Could not confirm your edit. Refresh before retrying.");
     } finally {
       setBusy(false);
     }
@@ -225,7 +281,9 @@ export function CommentThread({
     }
     const voterKey = ensureAuth("delete your comment");
     if (!voterKey) return;
+    setFeedbackId(null);
     setBusy(true);
+    setSuccess("");
     setError(null);
     try {
       const res = await fetch(`/api/comments/${id}`, {
@@ -242,365 +300,304 @@ export function CommentThread({
       if (!Array.isArray(data?.comments)) throw new Error();
       const list = data.comments as Comment[];
       pending.current?.abort();
+      setReadState("ready");
       setComments(list);
       onCountChange?.(countTopLevel(list));
       if (editingId === id) setEditingId(null);
+      setSuccess("Comment deleted.");
+    } catch {
+      setError("Could not confirm deletion. Refresh before retrying.");
     } finally {
       setBusy(false);
     }
   }
 
+  const replies = countReplies(comments);
+  const ordered = [...comments].sort((a, b) => {
+    const newest = b.createdAt.localeCompare(a.createdAt);
+    if (sort === "Most Relevant") return b.score - a.score || newest;
+    return sort === "Oldest" ? -newest : newest;
+  });
+  const feedback = (
+    <>
+      {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+      <p role="status" className="mt-2 text-sm font-medium text-success empty:hidden">{success}</p>
+    </>
+  );
+  const actions = {
+    feedback, feedbackId, busy, voting, posting, acceptedTerms, setAcceptedTerms, replyTo, replyDraft, replyMedia,
+    editingId, editDraft, editMedia, sessionAnonId: viewer,
+    voteComment, saveEdit, deleteComment, setReplyDraft, setReplyMedia, setEditDraft, setEditMedia,
+    startReply(id: string | null) {
+      setReplyTo(id);
+      setReplyDraft("");
+      setReplyMedia("");
+      setError(null);
+      setSuccess("");
+    },
+    startEdit(item: Comment | null) {
+      setEditingId(item?.id ?? null);
+      setEditDraft(item?.body ?? "");
+      setEditMedia(item?.mediaUrl ?? "");
+      setError(null);
+      setSuccess("");
+    },
+    sendReply(id: string) { void submit(replyDraft, id, replyMedia); },
+  };
+
   return (
-    <div className={detail ? "pt-5" : "mt-6 border-t border-line pt-6"}>
-      {detail ? <h2 className="font-display text-2xl font-semibold text-navy">Comments</h2>
-        : <h3 className="font-display text-lg text-navy">Comments</h3>}
-      <p className="mt-1 text-xs text-muted">
-        Your public ID appears with your comment. Your phone number stays private.
+    <section aria-label="Comments" className={detail ? "pt-5" : "mt-4 border-t border-line pt-4"}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-baseline gap-2 font-display text-2xl font-semibold tracking-tight text-navy">
+          Comments
+          {(readState === "ready" || comments.length > 0) && (
+            <span className="font-sans text-sm font-medium tabular-nums text-muted">
+              {comments.length}{replies > 0 && <span className="ml-2 text-xs font-normal">· {replies} {replies === 1 ? "reply" : "replies"}</span>}
+            </span>
+          )}
+        </h2>
+        {comments.length > 1 && (
+          <select aria-label="Sort comments" value={sort}
+            className="min-h-10 cursor-pointer rounded-lg bg-navy/5 px-2 text-xs font-medium text-navy"
+            onChange={e => { setSort(e.target.value); setLimit(10); }}>
+            <option>Most Relevant</option>
+            <option>Newest</option>
+            <option>Oldest</option>
+          </select>
+        )}
+      </div>
+      <p className="mb-3 mt-1 text-xs leading-relaxed text-muted">
+        {viewer ? <>Posting as <strong className="text-navy">{viewer}</strong>.</> : "Comments show your public ID."} Your phone number stays private.
       </p>
-
-      <form
-        className={detail ? "mt-3 grid min-w-0 gap-3 rounded-xl border border-line bg-white p-3 focus-within:border-navy/40 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-4" : "mt-4 space-y-2"}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit(draft, null, mediaUrl);
-        }}
-      >
-        <textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          aria-label="Add a comment"
-          rows={detail ? 2 : 3}
-          placeholder="Add a comment…"
-          className={detail ? "col-span-full block min-h-16 w-full resize-y rounded-md bg-white px-1 py-1 text-base leading-relaxed text-navy placeholder:text-muted focus-visible:outline-2 focus-visible:outline-amber" : "w-full border border-line bg-white px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-amber focus:outline-none"}
-        />
-        <MediaAttach value={mediaUrl} onChange={setMediaUrl} gifOnly
-          className={detail ? "col-span-full min-w-0 [&>button]:min-h-9 [&>button]:rounded-md [&>button]:bg-navy/5 [&>button]:px-3 [&>button]:text-xs [&>button]:font-semibold [&>button:hover]:bg-amber/15 [&_input]:rounded-md" : ""} />
-        <PostTermsAccept
-          concise={detail}
-          accepted={acceptedTerms}
-          onAcceptedChange={setAcceptedTerms}
-          compact
-        />
-        <button
-          type="submit"
-          disabled={busy || !acceptedTerms}
-          className={detail ? "min-h-10 self-end rounded-full bg-chrome px-6 py-2 text-sm font-semibold text-on-chrome transition hover:bg-chrome-mid disabled:cursor-not-allowed disabled:opacity-60 motion-safe:enabled:active:scale-95" : "bg-chrome px-4 py-2 text-sm text-on-chrome hover:bg-chrome-mid disabled:opacity-60"}
-        >
-          {busy ? "Posting…" : "Comment"}
-        </button>
-      </form>
-      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-
-      <ul className={detail ? "mt-4 space-y-5" : "mt-6 space-y-5"}>
-        {readState === "failed" && (
-          <li role="alert">Comments temporarily unavailable.{" "}
-            <button type="button" className="underline" onClick={() => void load()}>Retry</button>
-          </li>
-        )}
-        {readState === "ready" && comments.length === 0 && (
-          detail ? (
-            <li className="flex items-center gap-3 rounded-lg bg-cream px-4 py-3">
-              <IconChat className="size-6 shrink-0 text-link" />
-              <div>
-                <p className="text-sm font-semibold text-navy">No comments yet</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted">What have you noticed? Share a local detail or suggest a next step.</p>
-              </div>
-            </li>
-          ) : <li className="text-sm text-muted">No comments yet — start the thread.</li>
-        )}
-        {comments.map((c) => (
-          <CommentItem
-            key={c.id}
-            comment={c}
-            depth={0}
-            sessionAnonId={session?.anonId ?? null}
-            replyTo={replyTo}
-            replyDraft={replyDraft}
-            replyMedia={replyMedia}
-            editingId={editingId}
-            editDraft={editDraft}
-            editMedia={editMedia}
-            busy={busy}
-            acceptedTerms={acceptedTerms}
-            onReply={(id) => {
-              setReplyTo(id);
-              setReplyDraft("");
-              setReplyMedia("");
-            }}
-            onCancelReply={() => setReplyTo(null)}
-            onReplyDraft={setReplyDraft}
-            onReplyMedia={setReplyMedia}
-            onSubmitReply={() => {
-              if (replyTo) void submit(replyDraft, replyTo, replyMedia);
-            }}
-            onVote={voteComment}
-            onStartEdit={(id, body, media) => {
-              setEditingId(id);
-              setEditDraft(body);
-              setEditMedia(media ?? "");
-              setError(null);
-            }}
-            onCancelEdit={() => setEditingId(null)}
-            onEditDraft={setEditDraft}
-            onEditMedia={setEditMedia}
-            onSaveEdit={() => {
-              if (editingId) void saveEdit(editingId);
-            }}
-            onDelete={(id) => void deleteComment(id)}
-          />
+      <Composer key={submitted} mode="comment" value={draft} setValue={setDraft} media={mediaUrl} setMedia={setMediaUrl}
+        busy={busy} sending={posting === "root"} accepted={acceptedTerms} accept={setAcceptedTerms}
+        send={() => void submit(draft, null, mediaUrl)} />
+      {!feedbackId && feedback}
+      {readState === "loading" && !comments.length && (
+        <div role="status" className="space-y-4 py-5 motion-safe:animate-pulse">
+          <span className="sr-only">Loading comments…</span>
+          {[1, 2].map(i => <div key={i} aria-hidden className="flex gap-3">
+            <div className="size-9 rounded-full bg-navy/10" />
+            <div className="flex-1 space-y-2">
+              <div className="h-3 w-1/3 rounded bg-navy/10" />
+              <div className="h-4 w-4/5 rounded bg-navy/5" />
+            </div>
+          </div>)}
+        </div>
+      )}
+      {readState === "failed" && (
+        <p role="alert" className="py-4 text-sm text-muted">Comments temporarily unavailable.{" "}
+          <button type="button" className="underline" onClick={() => void load()}>Retry</button>
+        </p>
+      )}
+      {readState === "ready" && !comments.length && (
+        <div className="mt-3 flex items-center gap-3 rounded-lg bg-cream px-4 py-3">
+          <IconChat className="size-6 shrink-0 text-link" />
+          <div>
+            <p className="text-sm font-semibold text-navy">No comments yet</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted">Start the conversation with a question or a local observation.</p>
+          </div>
+        </div>
+      )}
+      <ul className="mt-2 divide-y divide-line/80" aria-busy={readState === "loading"}>
+        {ordered.slice(0, limit).map(comment => (
+          <CommentItem key={comment.id} comment={comment} depth={0} actions={actions} />
         ))}
       </ul>
-    </div>
+      {ordered.length > limit && (
+        <button type="button" onClick={() => setLimit(n => n + 10)}
+          className="min-h-11 w-full rounded-lg bg-navy/5 text-sm font-semibold text-navy hover:bg-amber/15">
+          Show more comments ({ordered.length - limit} remaining)
+        </button>
+      )}
+    </section>
   );
 }
 
-function CommentItem({
-  comment,
-  depth,
-  sessionAnonId,
-  replyTo,
-  replyDraft,
-  replyMedia,
-  editingId,
-  editDraft,
-  editMedia,
-  busy,
-  acceptedTerms,
-  onReply,
-  onCancelReply,
-  onReplyDraft,
-  onReplyMedia,
-  onSubmitReply,
-  onVote,
-  onStartEdit,
-  onCancelEdit,
-  onEditDraft,
-  onEditMedia,
-  onSaveEdit,
-  onDelete,
-}: {
-  comment: Comment;
-  depth: number;
-  sessionAnonId: string | null;
-  replyTo: string | null;
-  replyDraft: string;
-  replyMedia: string;
-  editingId: string | null;
-  editDraft: string;
-  editMedia: string;
+type EditorProps = {
+  mode: "comment" | "reply" | "edit";
+  value: string;
+  setValue: (text: string) => void;
+  media: string;
+  setMedia: (url: string) => void;
   busy: boolean;
-  acceptedTerms: boolean;
-  onReply: (id: string) => void;
-  onCancelReply: () => void;
-  onReplyDraft: (v: string) => void;
-  onReplyMedia: (v: string) => void;
-  onSubmitReply: () => void;
-  onVote: (id: string, choice: "upvote" | "downvote") => void;
-  onStartEdit: (id: string, body: string, media?: string | null) => void;
-  onCancelEdit: () => void;
-  onEditDraft: (v: string) => void;
-  onEditMedia: (v: string) => void;
-  onSaveEdit: () => void;
-  onDelete: (id: string) => void;
-}) {
-  const isReplying = replyTo === comment.id;
-  const isEditing = editingId === comment.id;
-  const isMine =
-    comment.isMine === true ||
-    Boolean(
-      sessionAnonId &&
-        comment.authorAnonId &&
-        sessionAnonId.toLowerCase() === comment.authorAnonId.toLowerCase(),
-    );
+  sending: boolean;
+  send: () => void;
+  cancel?: () => void;
+  accepted: boolean;
+  accept: (value: boolean) => void;
+  author?: string;
+};
 
+function Composer({ mode, value, setValue, media, setMedia, busy, sending, send, cancel, accepted, accept, author }: EditorProps) {
+  const [uploading, setUploading] = useState(false);
+  const label = mode === "comment" ? "Add a comment" : mode === "edit" ? "Edit comment" : "Reply to " + author;
+  const canSend = !busy && !uploading && (mode === "edit" || accepted);
   return (
-    <li className={depth > 0 ? "ml-4 border-l border-line pl-4 sm:ml-6" : ""}>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted">
-        <AuthorLink
-          anonId={comment.authorAnonId}
-          label={comment.authorLabel}
-          className="font-medium text-link hover:underline"
-        />
-        <span>· {comment.createdAt.slice(0, 10)}</span>
-      </div>
-
-      {isEditing ? (
-        <div className="mt-2 space-y-2">
-          <textarea
-            value={editDraft}
-            onChange={(e) => onEditDraft(e.target.value)}
-            rows={3}
-            className="w-full border border-line bg-white px-3 py-2 text-sm focus:border-amber focus:outline-none"
-            autoFocus
-          />
-          <MediaAttach value={editMedia} onChange={onEditMedia} gifOnly />
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onSaveEdit}
-              className="bg-chrome px-3 py-1.5 text-xs text-on-chrome disabled:opacity-60"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={onCancelEdit}
-              className="px-3 py-1.5 text-xs text-muted hover:text-navy"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-navy/90">
-            {comment.body}
-          </p>
-          {comment.mediaUrl ? (
-            <div className="mt-2 max-w-sm overflow-hidden border border-line">
-              <MediaViewer
-                url={comment.mediaUrl}
-                mediaType={(comment.mediaType as MediaType) ?? undefined}
-                compact
-                alt="Comment media"
-              />
-            </div>
-          ) : null}
-        </>
-      )}
-
-      <div className="mt-2 flex flex-wrap items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => onVote(comment.id, "upvote")}
-          aria-label={`Upvote, ${comment.upvotes}`}
-          title="Upvote"
-          className={iconBtnClass(comment.myVote === 1)}
-        >
-          <IconUp className="h-3.5 w-3.5" />
-          {comment.upvotes > 0 ? (
-            <span className="text-[11px] tabular-nums">{comment.upvotes}</span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          onClick={() => onVote(comment.id, "downvote")}
-          aria-label={`Downvote, ${comment.downvotes}`}
-          title="Downvote"
-          className={iconBtnClass(comment.myVote === -1, true)}
-        >
-          <IconDown className="h-3.5 w-3.5" />
-          {comment.downvotes > 0 ? (
-            <span className="text-[11px] tabular-nums">{comment.downvotes}</span>
-          ) : null}
-        </button>
-        {depth < 3 && (
-          <button
-            type="button"
-            onClick={() => onReply(comment.id)}
-            aria-label="Reply"
-            title="Reply"
-            className={iconBtnClass(false)}
-          >
-            <IconReply className="h-3.5 w-3.5" />
+    <form data-comment-composer={mode} className="min-w-0 rounded-xl border border-line bg-white px-3 py-2 transition-colors focus-within:border-amber focus-within:ring-2 focus-within:ring-amber/20"
+      onSubmit={event => {
+        event.preventDefault();
+        if (canSend) send();
+      }}>
+      <textarea aria-label={label} placeholder={label + "…"} rows={mode === "edit" ? 2 : 1}
+        autoFocus={mode !== "comment"} disabled={sending}
+        value={value} onChange={e => setValue(e.target.value)}
+        className="block max-h-48 min-h-10 w-full resize-y bg-transparent py-2 text-base leading-6 text-foreground outline-none placeholder:text-muted [field-sizing:content]" />
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <MediaAttach value={media} onChange={setMedia} gifOnly onUploading={setUploading}
+          className="min-w-0 max-w-full has-[input]:w-full [&>button]:min-h-10 [&>button]:rounded-lg [&>button]:px-2 [&>button]:text-xs [&>button]:font-semibold [&>button:hover]:bg-navy/5 [&_input]:rounded-md" />
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {cancel && <button type="button" onClick={cancel} disabled={busy} className="min-h-10 px-2 text-xs font-medium text-muted hover:text-navy">Cancel</button>}
+          <button type="submit" disabled={!canSend}
+            className="min-h-10 rounded-full bg-chrome px-4 py-2 text-[13px] font-semibold text-on-chrome transition-colors hover:bg-chrome-mid disabled:cursor-not-allowed disabled:bg-navy/10 disabled:text-muted">
+            {uploading ? "Uploading…" : sending ? (mode === "edit" ? "Saving…" : "Posting…")
+              : mode === "edit" ? "Save" : mode === "reply" ? "Post reply" : "Post Comment"}
           </button>
-        )}
-        {isMine && !isEditing ? (
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                onStartEdit(comment.id, comment.body, comment.mediaUrl)
-              }
-              className="ml-1 px-2 py-1 text-[11px] text-link hover:underline"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(comment.id)}
-              disabled={busy}
-              className="px-2 py-1 text-[11px] text-danger hover:underline disabled:opacity-60"
-            >
-              Delete
-            </button>
-          </>
-        ) : null}
-        <ReportButton
-          targetType="comment"
-          targetId={comment.id}
-          label={depth > 0 ? "this reply" : "this comment"}
-          className="ml-auto"
-        />
-      </div>
-
-      {isReplying && (
-        <div className="mt-3 space-y-2">
-          <textarea
-            value={replyDraft}
-            onChange={(e) => onReplyDraft(e.target.value)}
-            rows={2}
-            placeholder={`Reply to ${comment.authorAnonId ?? "anon"}…`}
-            className="w-full border border-line bg-white px-3 py-2 text-sm focus:border-amber focus:outline-none"
-            autoFocus
-          />
-          <MediaAttach value={replyMedia} onChange={onReplyMedia} gifOnly />
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={busy || !acceptedTerms}
-              onClick={onSubmitReply}
-              className="inline-flex items-center gap-1.5 bg-chrome px-3 py-1.5 text-xs text-on-chrome disabled:opacity-60"
-            >
-              <IconReply className="h-3.5 w-3.5" />
-              Reply
-            </button>
-            <button
-              type="button"
-              onClick={onCancelReply}
-              aria-label="Cancel reply"
-              title="Cancel"
-              className="inline-flex items-center justify-center rounded-sm p-1.5 text-navy/60 hover:text-navy"
-            >
-              <IconX className="h-3.5 w-3.5" />
-            </button>
-          </div>
         </div>
+      </div>
+      {mode !== "edit" && (
+        <PostTermsAccept accepted={accepted} onAcceptedChange={accept} compact concise
+          className="mt-1.5 border-t border-line/70 pt-1.5" />
       )}
+    </form>
+  );
+}
 
-      {comment.replies?.length > 0 && (
-        <ul className="mt-4 space-y-4">
-          {comment.replies.map((r) => (
-            <CommentItem
-              key={r.id}
-              comment={r}
-              depth={depth + 1}
-              sessionAnonId={sessionAnonId}
-              replyTo={replyTo}
-              replyDraft={replyDraft}
-              replyMedia={replyMedia}
-              editingId={editingId}
-              editDraft={editDraft}
-              editMedia={editMedia}
-              busy={busy}
-              acceptedTerms={acceptedTerms}
-              onReply={onReply}
-              onCancelReply={onCancelReply}
-              onReplyDraft={onReplyDraft}
-              onReplyMedia={onReplyMedia}
-              onSubmitReply={onSubmitReply}
-              onVote={onVote}
-              onStartEdit={onStartEdit}
-              onCancelEdit={onCancelEdit}
-              onEditDraft={onEditDraft}
-              onEditMedia={onEditMedia}
-              onSaveEdit={onSaveEdit}
-              onDelete={onDelete}
-            />
-          ))}
-        </ul>
-      )}
+type Actions = {
+  feedback: React.ReactNode; feedbackId: string | null;
+  sessionAnonId?: string | null;
+  replyTo: string | null; replyDraft: string; replyMedia: string;
+  editingId: string | null; editDraft: string; editMedia: string;
+  busy: boolean; posting: string | null; voting: string | null;
+  acceptedTerms: boolean;
+  setAcceptedTerms: EditorProps["accept"];
+  setReplyDraft: EditorProps["setValue"]; setEditDraft: EditorProps["setValue"];
+  setReplyMedia: EditorProps["setMedia"]; setEditMedia: EditorProps["setMedia"];
+  startReply: (id: string | null) => void;
+  startEdit: (item: Comment | null) => void;
+  sendReply: (id: string) => void;
+  voteComment: (id: string, choice: "upvote" | "downvote") => void;
+  deleteComment: (id: string) => void;
+  saveEdit: (id: string) => void;
+};
+
+function CommentMenu({ item, actions, reply }: { item: Comment; actions: Actions; reply: boolean }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      const node = menu.current;
+      if (node && !node.contains(event.target as Node)) node.open = false;
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  const mine = item.isMine === true || Boolean(actions.sessionAnonId && item.authorAnonId &&
+    actions.sessionAnonId.toLowerCase() === item.authorAnonId.toLowerCase());
+  function close() {
+    if (menu.current) {
+      menu.current.open = false;
+      menu.current.querySelector("summary")?.focus({ preventScroll: true });
+    }
+  }
+  return (
+    <details ref={menu} className="relative ml-auto shrink-0"
+      onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+      onToggle={e => setOpen(e.currentTarget.open)}
+      onKeyDown={e => { if (e.key === "Escape") close(); }}>
+      <summary aria-label={reply ? "Reply options" : "Comment options"}
+        className="grid size-10 cursor-pointer list-none place-items-center rounded-full text-navy hover:bg-navy/5 [&::-webkit-details-marker]:hidden">
+        <span aria-hidden className="pb-1 text-base font-bold tracking-widest">•••</span>
+      </summary>
+      <div className="absolute right-0 top-full z-20 w-36 rounded-lg border border-line bg-white p-1 text-sm shadow-md">
+        {mine && actions.editingId !== item.id && (
+          <>
+            <button type="button" className="block min-h-10 w-full rounded px-3 text-left hover:bg-cream" disabled={actions.busy}
+              onClick={() => { close(); actions.startEdit(item); }}>Edit</button>
+            <button type="button" className="block min-h-10 w-full rounded px-3 text-left text-danger hover:bg-cream" disabled={actions.busy}
+              onClick={() => { close(); actions.deleteComment(item.id); }}>Delete</button>
+          </>
+        )}
+        <div onClick={e => { if (e.currentTarget.contains(e.target as Node)) close(); }}>
+          <ReportButton targetType="comment" targetId={item.id} label={reply ? "this reply" : "this comment"}
+            showLabel className="min-h-10 w-full justify-start gap-2 rounded px-3 hover:bg-cream [&>span]:inline" />
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function CommentItem({ comment, depth, actions }: { comment: Comment; depth: number; actions: Actions }) {
+  const { id, authorAnonId } = comment;
+  const editing = actions.editingId === id;
+  const replying = actions.replyTo === id;
+  const editor = { accepted: actions.acceptedTerms, accept: actions.setAcceptedTerms, busy: actions.busy };
+  return (
+    <li className={depth ? "relative py-2 before:absolute before:left-0 before:top-7 before:h-px before:w-2 before:bg-line" : "py-3"}>
+      <div className={depth ? "pl-2 sm:pl-3" : ""}>
+        <div className="flex items-center gap-2">
+          {authorAnonId ? <Avatar person={{ anonId: authorAnonId, avatarId: comment.avatarId }} size={depth ? 36 : 40} />
+            : <IconUser className="size-9 shrink-0 text-muted" />}
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <AuthorLink anonId={authorAnonId} label={authorAnonId || comment.authorLabel}
+              className="text-sm font-semibold text-navy hover:underline [overflow-wrap:anywhere]" />
+            <time dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString("en-IN")}
+              className="text-xs text-muted">{new Date(comment.createdAt).toLocaleString("en-IN", {
+                day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+              })}</time>
+          </div>
+          <CommentMenu item={comment} actions={actions} reply={depth > 0} />
+        </div>
+        <div className={depth ? "sm:pl-11" : "sm:pl-12"}>
+          {editing ? (
+            <Composer {...editor} mode="edit" value={actions.editDraft} setValue={actions.setEditDraft}
+              media={actions.editMedia} setMedia={actions.setEditMedia} sending={actions.busy && !actions.posting}
+              send={() => actions.saveEdit(id)} cancel={() => actions.startEdit(null)} />
+          ) : (
+            <>
+              {comment.body && <p className="whitespace-pre-wrap text-[15px] leading-6 text-foreground [overflow-wrap:anywhere]">{comment.body}</p>}
+              {comment.mediaUrl && <div className="mt-2 max-w-sm overflow-hidden rounded-lg">
+                <MediaViewer url={comment.mediaUrl} mediaType={comment.mediaType as MediaType} compact alt="Comment media" />
+              </div>}
+            </>
+          )}
+          <div className="mt-1 flex flex-wrap items-center gap-1 text-xs font-semibold text-muted">
+            {(["upvote", "downvote"] as const).map(choice => {
+              const up = choice === "upvote";
+              const selected = comment.myVote === (up ? 1 : -1);
+              const count = up ? comment.upvotes : comment.downvotes;
+              return (
+                <button key={choice} type="button" aria-label={`${up ? "Upvote" : "Downvote"}, ${count}`}
+                  aria-pressed={selected} disabled={!!actions.voting || actions.busy}
+                  onClick={() => actions.voteComment(id, choice)}
+                  className={`inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-full px-2 tabular-nums transition-colors hover:bg-navy/5 disabled:opacity-60 ${
+                    selected ? (up ? "bg-amber/25 text-link" : "bg-danger/10 text-danger") : "text-navy/75"
+                  }`}>
+                  {up ? <IconUp /> : <IconDown />}{count}
+                </button>
+              );
+            })}
+            {depth < 3 && <button type="button" aria-expanded={replying} disabled={actions.busy}
+              onClick={() => actions.startReply(replying ? null : id)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-2 text-navy transition-colors hover:bg-navy/5">
+              <IconReply />Reply
+            </button>}
+          </div>
+          {replying && (
+            <Composer {...editor} mode="reply" author={authorAnonId || comment.authorLabel}
+              value={actions.replyDraft} setValue={actions.setReplyDraft} media={actions.replyMedia}
+              setMedia={actions.setReplyMedia} sending={actions.posting === id}
+              send={() => actions.sendReply(id)} cancel={() => actions.startReply(null)} />
+          )}
+          {actions.feedbackId === id && actions.feedback}
+        </div>
+        {comment.replies?.length > 0 && (
+          <ul className="ml-2 border-l border-line sm:ml-5">
+            {comment.replies.map(child => <CommentItem key={child.id} comment={child} depth={depth + 1} actions={actions} />)}
+          </ul>
+        )}
+      </div>
     </li>
   );
 }

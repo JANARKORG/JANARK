@@ -28,6 +28,7 @@ test("paused handlers deny before parsing bodies or touching providers", async (
   assert.ok(Object.values(capabilities().features).every(v => !v));
   const root = resolve("apps/web/src/app/api");
   let guarded = 0;
+  const participation = new Set<string>();
   let attachments = 0;
   const files = readdirSync(root, { recursive: true, encoding: "utf8" });
   for (const file of files.filter(f => f.endsWith("/route.ts"))) {
@@ -38,10 +39,13 @@ test("paused handlers deny before parsing bodies or touching providers", async (
         { params: Promise.resolve({ id: "fixture" }) });
       assert.equal(response.status, 503, method + " " + file);
       assert.equal((await response.json()).code, "FEATURE_DISABLED");
-      guarded++;
+      if (/^(communities|events)\//.test(file)) participation.add(method+" "+file);
+      else guarded++;
     }
   }
   assert.equal(guarded, 39);
+  assert.deepEqual(participation,new Set(["events","communities"].flatMap(name=>
+    ["POST","PUT","DELETE"].map(method=>method+" "+name+"/[[...path]]/route.ts"))));
   const { GET } = await import("../apps/web/src/app/api/capabilities/route");
   assert.deepEqual(await GET().json(), capabilities());
   const delivery = await import("../apps/web/src/app/api/uploads/[filename]/route");

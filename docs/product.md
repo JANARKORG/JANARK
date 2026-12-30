@@ -18,6 +18,12 @@ Not a government portal or party channel. Browse free; phone OTP only to act. Pu
 
 **Civic Trend Score** ranks by velocity, discussion quality, diversity, freshness, and trust — not vanity likes alone. Publishing requires [Civic Posting Terms](/terms) (`apps/web/src/lib/civic-post-terms.ts`).
 
+## Local participation preview
+
+[Communities and Events](../post-launch/README.md) are integrated into the development web shell on a separately launched disposable instance. People can request groups, organise independent public events and associate them after separate approval. A group membership never implies event registration. Political criticism and peaceful civic participation receive the same review as support for a public policy. No public participant directory or attendance counts are provided.
+
+This preview does not alter the January decision, existing source URLs or public availability. The earlier topic and notice browsers remain accessible through Explore.
+
 ### Product principles
 
 1. **Citizen first** — browse without an account; OTP only when writing.

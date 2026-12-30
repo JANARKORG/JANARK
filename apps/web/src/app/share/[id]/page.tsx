@@ -8,7 +8,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FeedEngage } from "@/components/FeedEngage";
-import { AdSlot } from "@/components/ads/AdSlot";
 import { OwnContentMenu } from "@/components/OwnContentMenu";
 import { portalHref } from "@/lib/paths";
 
@@ -175,7 +174,6 @@ export default function ShareDetailPage() {
         </div>
       </article>
 
-      <AdSlot placement="post-bottom" className="share-ad" />
 
     </PostDetail>
   );

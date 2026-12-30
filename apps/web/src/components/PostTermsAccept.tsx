@@ -30,14 +30,13 @@ export function PostTermsAccept({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className={`${concise ? "min-w-0 space-y-2" : "space-y-3"} ${className}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        {concise ? <p className="text-xs leading-relaxed text-muted">Be respectful. Keep personal details out of comments.</p>
-          : <p className="text-xs uppercase tracking-wider text-muted">Civic posting terms</p>}
+    <div className={`${concise ? "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs" : "space-y-3"} ${className}`}>
+      <div className={concise ? "order-2" : "flex flex-wrap items-baseline justify-between gap-2"}>
+        {!concise && <p className="text-xs uppercase tracking-wider text-muted">Civic posting terms</p>}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="text-xs text-link hover:underline"
+          className={concise ? "min-h-7 text-xs font-medium text-link hover:underline" : "text-xs text-link hover:underline"}
           aria-expanded={open}
         >
           {open ? "Hide full terms" : "Read full terms"}
@@ -46,7 +45,7 @@ export function PostTermsAccept({
 
       {open && (
         <div
-          className={`max-h-64 overflow-y-auto border-l-2 border-amber/40 pl-3 text-sm text-navy ${
+          className={`order-3 w-full max-h-64 overflow-y-auto border-l-2 border-amber/40 pl-3 text-sm text-navy ${
             compact ? "" : "sm:max-h-80"
           }`}
           tabIndex={0}
@@ -81,7 +80,7 @@ export function PostTermsAccept({
         </div>
       )}
 
-      <label className="flex cursor-pointer items-start gap-2.5 text-sm text-navy">
+      <label className={concise ? "flex min-h-7 cursor-pointer items-center gap-2 text-xs text-navy" : "flex cursor-pointer items-start gap-2.5 text-sm text-navy"}>
         <input
           type="checkbox"
           required
@@ -97,7 +96,7 @@ export function PostTermsAccept({
             rel="noopener noreferrer"
             className="font-medium text-link underline-offset-2 hover:underline"
           >
-            Civic Posting Terms (full page)
+            Civic Posting Terms{!concise && " (full page)"}
           </a>
         </span>
       </label>

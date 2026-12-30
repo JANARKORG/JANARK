@@ -1,11 +1,37 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { avatarFor, avatars } from "@/lib/avatars";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { avatarFor, avatars, isAvatar } from "@/lib/avatars";
 
 type Person = { anonId: string; avatarId?: string };
 
-export function Avatar({ person, size = 36, className = "" }: { person: Person; size?: number; className?: string }) {
+// Reuse only public catalog IDs already received in this tab. No profile requests
+// per comment, no persistent storage, and no caching of picker previews.
+const publicAvatars = new Map<string, string>();
+const subscribers = new Set<() => void>();
+
+export function rememberAvatar(anonId: string, avatarId?: string) {
+  if (!anonId || !isAvatar(avatarId) || publicAvatars.get(anonId) === avatarId) return;
+  publicAvatars.set(anonId, avatarId);
+  if (publicAvatars.size > 256) publicAvatars.delete(publicAvatars.keys().next().value!);
+  subscribers.forEach(update => update());
+}
+
+function subscribe(update: () => void) {
+  subscribers.add(update);
+  return () => { subscribers.delete(update); };
+}
+
+type AvatarProps = { person: Person; size?: number; className?: string };
+
+export function Avatar({ person, ...props }: AvatarProps) {
+  const { anonId, avatarId } = person;
+  useEffect(() => rememberAvatar(anonId, avatarId), [anonId, avatarId]);
+  const known = useSyncExternalStore(subscribe, () => publicAvatars.get(anonId), () => undefined);
+  return <AvatarImage person={{ anonId, avatarId: avatarId ?? known }} {...props} />;
+}
+
+function AvatarImage({ person, size = 36, className = "" }: AvatarProps) {
   // Small local PNGs, already compressed and shared across profiles.
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={`/cartoonset/${avatarFor(person.anonId, person.avatarId)}.png`}
@@ -17,6 +43,8 @@ export function ProfileAvatar({ profile, editable, children }: { profile: Person
   const [choice, setChoice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  useEffect(() => rememberAvatar(profile.anonId, saved), [profile.anonId, saved]);
 
   async function save() {
     setBusy(true);
@@ -43,7 +71,7 @@ export function ProfileAvatar({ profile, editable, children }: { profile: Person
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-        <Avatar person={{ ...profile, avatarId: choice ?? saved }} size={104} className="w-20 sm:w-[104px]" />
+        <AvatarImage person={{ ...profile, avatarId: choice ?? saved }} size={104} className="w-20 sm:w-[104px]" />
         {children}
         {editable && <button type="button" aria-expanded={choice !== null} disabled={busy}
           className="rounded-full border border-line px-4 py-2 text-sm font-semibold text-navy hover:border-navy"
@@ -59,7 +87,7 @@ export function ProfileAvatar({ profile, editable, children }: { profile: Person
               <button type="button" key={id} aria-pressed={id === choice} aria-label={`Avatar ${index + 1}`}
                 className="mx-auto border-b-2 border-transparent hover:border-navy focus-visible:outline-2 focus-visible:outline-offset-4 aria-pressed:border-amber"
                 onClick={() => { setChoice(id); setMessage(""); }}>
-                <Avatar person={{ ...profile, avatarId: id }} size={52} />
+                <AvatarImage person={{ ...profile, avatarId: id }} size={52} />
               </button>
             ))}
           </div>

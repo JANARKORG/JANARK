@@ -1,0 +1,24 @@
+{
+  "version": "events.v1",
+  "formats": {
+    "demonstration": "Peaceful protest or demonstration",
+    "sit-in": "Dharna or satyagraha",
+    "march": "Peaceful march or public rally",
+    "vigil": "Candlelight vigil",
+    "strike": "Peaceful labour strike",
+    "movement": "Citizen-led movement",
+    "accountability": "Public accountability gathering",
+    "rights": "Human rights and social justice initiative",
+    "consultation": "Public hearing or consultation",
+    "local-assembly": "Gram Sabha or ward meeting",
+    "community-meeting": "Community or RWA meeting",
+    "environment": "Environmental movement",
+    "volunteer": "Volunteering and social welfare",
+    "health": "Public health and safety initiative",
+    "education": "Civic education",
+    "development": "Infrastructure and development discussion",
+    "heritage": "Cultural and heritage activity"
+  },
+  "claimStates": ["not-applicable","unknown","submitted","acknowledged","granted","denied","withdrawn"],
+  "sourceChecks": ["unverified","source-checked","disputed","expired"]
+}

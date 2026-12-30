@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/components/AuthModal";
+import { FeedbackModal } from "./LandingContributeActions";
 import { BrandLogo } from "@/components/BrandLogo";
 import { IconMenu, IconX } from "@/components/Icons";
 import { DiscoveryTarget } from "./FeedDiscovery";
@@ -21,10 +22,11 @@ import { clearPhoneSession } from "@/lib/client-id";
 import { fill, rules, sys, templates, isPublicMarketingPath } from "@/lib/config";
 import {
   getPortalNav,
+  groupedPortalNav,
   navIsActive,
   type NavItem,
 } from "@/lib/portal-nav";
-import { portalHref } from "@/lib/paths";
+import { PORTAL_BASE, portalHref } from "@/lib/paths";
 
 function NavLink({
   item,
@@ -86,9 +88,12 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const detailRails = !!profileId || /\/(?:share|reports|issues|petitions|demands|vote|notice|memes|p)\/(?!new\/?$)[^/]+\/?$/.test(pathname);
   const searchParams = useSearchParams();
   const search = searchParams.toString();
+  // Opt in only on general browsing surfaces, never civic action screens.
+  const showDonation = !search && (pathname === PORTAL_BASE || pathname === portalHref("/feed"));
   const router = useRouter();
   const { session, refreshSession, openLogin } = useAuth();
   const [discovery, setDiscovery] = useState<HTMLDivElement | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const layout = sys.portal();
   const portalRules = rules.portal();
@@ -129,8 +134,20 @@ export function PortalShell({ children }: { children: ReactNode }) {
     };
   }, [drawerOpen]);
 
+  const [modules,setModules]=useState({communities:false,events:false});
+  useEffect(()=>{
+    if(process.env.NODE_ENV!=="development") return;
+    const controller=new AbortController();
+    const refresh=()=>fetch("/api/communities/availability",{signal:controller.signal,cache:"no-store"})
+      .then(r=>r.json()).then(v=>setModules({communities:v.communities===true,events:v.events===true}))
+      .catch(()=>{if(!controller.signal.aborted)setModules({communities:false,events:false})});
+    void refresh();
+    const timer=setInterval(refresh,30000);
+    return ()=>{controller.abort();clearInterval(timer)};
+  },[]);
   const navItems = useMemo(() => {
-    return getPortalNav().map((item) => {
+    return getPortalNav().filter(item=>item.id==="communities"?modules.communities:item.id==="events"?modules.events:true).map((item) => {
+      if(item.id==="communities"||item.id==="events") return {...item,href:portalHref("/"+item.id)};
       if (item.id === "profile" && mounted && session?.anonId) {
         return {
           ...item,
@@ -141,7 +158,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
       }
       return item;
     });
-  }, [session, mounted]);
+  }, [session, mounted, modules]);
 
   const mobileItems = useMemo(
     () => navItems.filter((i) => i.mobile),
@@ -164,18 +181,19 @@ export function PortalShell({ children }: { children: ReactNode }) {
     <>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pt-2">
         <nav aria-label={copy.navAriaLabel} className={detailRails ? "flex flex-col [&>div>a]:py-1.5 [&>div>span]:py-1.5" : "flex flex-col gap-0.5"}>
-          {navItems.map((item, index) => (
-            <div key={item.id}>
-              {item.id !== "home" && (navItems[index - 1]?.id === "home" || item.group !== navItems[index - 1]?.group) && (
-                <p className="mb-0.5 mt-2 px-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-                  {{ discover: "Explore", act: "Participate", you: "Your space" }[item.group]}
-                </p>
-              )}
-              <NavLink
-                item={item}
-                active={navIsActive(pathname, item, search)}
-                onNavigate={() => setDrawerOpen(false)}
-              />
+          {groupedPortalNav(navItems).map(({ group, label, items }) => (
+            <div key={group}>
+              <p className="mb-0.5 mt-2 px-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                {label}
+              </p>
+              {items.map(item => (
+                <NavLink
+                  key={item.id}
+                  item={item}
+                  active={navIsActive(pathname, item, search)}
+                  onNavigate={() => setDrawerOpen(false)}
+                />
+              ))}
             </div>
           ))}
         </nav>
@@ -197,6 +215,12 @@ export function PortalShell({ children }: { children: ReactNode }) {
           </p>
         )}
         <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs">
+          <button type="button" className="font-semibold text-link hover:underline" onClick={() => {
+            setDrawerOpen(false);
+            setFeedbackOpen(true);
+          }}>
+            Help &amp; Feedback
+          </button>
           <Link
             href={sys.paths().landingHome}
             onClick={() => setDrawerOpen(false)}
@@ -396,12 +420,18 @@ export function PortalShell({ children }: { children: ReactNode }) {
             }`}
           >
             <DiscoveryTarget.Provider value={discovery}>{children}</DiscoveryTarget.Provider>
+            {showDonation && (
+              <footer className="py-5 text-center text-sm lg:hidden">
+                <Link href="/donate" className="inline-flex min-h-11 items-center text-link underline">Support Janark</Link>
+              </footer>
+            )}
           </main>
         </div>
 
-        {!hideRightRail ? <PortalRightPanel detailRails={detailRails} discoveryRef={setDiscovery} /> : null}
+        {!hideRightRail ? <PortalRightPanel showDonation={showDonation} detailRails={detailRails} discoveryRef={setDiscovery} /> : null}
       </div>
 
+      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
       {!hideMobileTabs ? (
         <nav
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-cream/95 backdrop-blur xl:hidden pb-[env(safe-area-inset-bottom,0px)]"

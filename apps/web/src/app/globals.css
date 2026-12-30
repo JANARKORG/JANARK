@@ -405,18 +405,3 @@ svg {
   font-weight: 800;
   letter-spacing: -0.04em;
 }
-
-/* Compact preview markers only. Live ads keep their provider-reserved height. */
-[data-detail-rail] [data-ad-preview="true"],
-.share-ad[data-ad-preview="true"] {
-  min-height: 5rem !important;
-  margin-block: 1rem 0;
-  padding: 0.625rem;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--navy) 4%, transparent);
-  color: var(--muted);
-}
-[data-detail-rail] .ad-slot {
-  margin-block: 1rem 0;
-  border: 0;
-}

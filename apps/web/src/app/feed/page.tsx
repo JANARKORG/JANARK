@@ -5,10 +5,6 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { FeedCard } from "@/components/Ui";
-import {
-  FeedAdBreak,
-  useFeedAdBreakIndexes,
-} from "@/components/ads/FeedAdBreak";
 import { FeedEngage } from "@/components/FeedEngage";
 import { portalHref } from "@/lib/paths";
 
@@ -37,7 +33,6 @@ function FeedResults() {
   const endpoint = query ? "/api/feed?" + new URLSearchParams({ q: query }) : "/api/feed";
   const { items: posts, loading, failure } = usePublicList<Post>(endpoint, "posts", 15000);
 
-  const adBreaks = useFeedAdBreakIndexes(posts.length);
 
   return (
     <div className="px-4 py-6 sm:px-6 sm:py-8">
@@ -78,9 +73,8 @@ function FeedResults() {
           </p>
         )}
         <div className="divide-y divide-line border-t border-line">
-          {posts.map((item, index) => (
+          {posts.map((item) => (
             <div key={item.id}>
-              <FeedAdBreak index={index} breakIndexes={adBreaks} />
               <div className="py-4">
                 <FeedCard {...item} />
                 <div className="mt-2">

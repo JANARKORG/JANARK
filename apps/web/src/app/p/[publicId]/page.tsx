@@ -3,7 +3,6 @@ import { cache } from "react";
 import { linkedCards, publicSource } from "@/lib/linked-cards";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { AdSlot } from "@/components/ads/AdSlot";
 import { AuthorLink } from "@/components/AuthorLink";
 import { FeedEngage } from "@/components/FeedEngage";
 import { FeedOwnControls } from "@/components/FeedOwnControls";
@@ -139,7 +138,6 @@ export default async function PublicPostPage({ params }: Props) {
           }}
         />
       </div>
-      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }

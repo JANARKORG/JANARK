@@ -19,15 +19,12 @@ const securityHeaders: Record<string, string> = {
 };
 
 function contentSecurityPolicy(isProd: boolean): string {
-  // Allow Cloudflare Turnstile when configured; AdSense when monetization is on; media from https only
+  // Allow Cloudflare Turnstile when configured; media from https only
   const scriptSrc = [
     "'self'",
     "'unsafe-inline'", // Next.js inline scripts / hydration
     "https://challenges.cloudflare.com",
-    "https://pagead2.googlesyndication.com",
-    "https://www.googletagservices.com",
     "https://www.google.com",
-    "https://partner.googleadservices.com",
   ];
   if (!isProd) {
     scriptSrc.push("'unsafe-eval'"); // Next dev
@@ -41,8 +38,8 @@ function contentSecurityPolicy(isProd: boolean): string {
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
     "font-src 'self' data:",
-    "connect-src 'self' https://challenges.cloudflare.com https://nominatim.openstreetmap.org https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://www.google.com",
-    "frame-src https://challenges.cloudflare.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.google.com https://pagead2.googlesyndication.com",
+    "connect-src 'self' https://challenges.cloudflare.com https://nominatim.openstreetmap.org https://www.google.com",
+    "frame-src https://challenges.cloudflare.com https://www.google.com",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

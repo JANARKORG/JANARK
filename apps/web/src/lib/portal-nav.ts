@@ -1,21 +1,13 @@
 import type { ComponentType } from "react";
 import {
-  IconBallot,
-  IconChat,
-  IconFileText,
-  IconFlame,
-  IconHome,
-  IconMapPin,
-  IconMegaphone,
-  IconSettings,
-  IconUser,
+  IconCalendar, IconFileText, IconGrid, IconHome, IconMapPin,
+  IconMegaphone, IconSearch, IconUser,
 } from "@/components/Icons";
-import { templates } from "@/lib/config";
 import { PORTAL_BASE, portalHref } from "@/lib/paths";
 
 export type NavIcon = ComponentType<{ className?: string }>;
 
-export type NavGroup = "discover" | "act" | "you";
+export type NavGroup = "discover" | "act" | "insights" | "help" | "you";
 
 export type NavItem = {
   id: string;
@@ -33,103 +25,26 @@ export type NavItem = {
 
 export const NAV_GROUP_LABELS: Record<NavGroup, string> = {
   discover: "Discover",
-  act: "Act",
+  act: "Participate",
+  insights: "Insights",
+  help: "Public help",
   you: "You",
 };
 
-export const NAV_GROUP_ORDER: NavGroup[] = ["discover", "act", "you"];
+export const NAV_GROUP_ORDER: NavGroup[] = ["act", "insights", "help"];
 
-/**
- * Primary portal nav — grouped for progressive disclosure.
- * Unfinished items stay hidden until they ship.
- */
 export function getPortalNav(): NavItem[] {
-  const pulseLabel = templates.portal().pulseNav;
   return [
-    {
-      id: "home",
-      href: portalHref("/"),
-      label: "Home",
-      Icon: IconHome,
-      group: "discover",
-      match: PORTAL_BASE,
-      mobile: true,
-    },
-    {
-      id: "pulse",
-      href: portalHref("/dashboard"),
-      label: pulseLabel,
-      Icon: IconMapPin,
-      group: "discover",
-      match: portalHref("/dashboard"),
-      mobile: true,
-    },
-    {
-      id: "issues",
-      href: portalHref("/issues"),
-      label: "Issues",
-      Icon: IconFlame,
-      group: "act",
-      match: portalHref("/issues"),
-    },
-    {
-      id: "petitions",
-      href: portalHref("/petitions"),
-      label: "Petitions",
-      Icon: IconMegaphone,
-      group: "act",
-      match: portalHref("/petitions"),
-      mobile: true,
-    },
-    {
-      id: "reports",
-      href: portalHref("/reports"),
-      label: "Reports",
-      Icon: IconFileText,
-      group: "act",
-      match: portalHref("/reports"),
-    },
-    {
-      id: "votes",
-      href: portalHref("/vote"),
-      label: "Votes",
-      Icon: IconBallot,
-      group: "act",
-      match: portalHref("/vote"),
-    },
-    {
-      id: "discussions",
-      href: portalHref("/feed"),
-      label: "Discussions",
-      Icon: IconChat,
-      group: "act",
-      match: portalHref("/feed"),
-    },
-    {
-      id: "notices",
-      href: portalHref("/notice"),
-      label: "Notices",
-      Icon: IconMegaphone,
-      group: "act",
-      match: portalHref("/notice"),
-    },
-    {
-      id: "profile",
-      href: portalHref("/login"),
-      label: "Profile",
-      Icon: IconUser,
-      group: "you",
-      match: portalHref("/u"),
-      mobile: true,
-    },
-    {
-      id: "settings",
-      href: portalHref("/settings"),
-      label: "Settings",
-      Icon: IconSettings,
-      group: "you",
-      match: portalHref("/settings"),
-    },
+    { id: "home", href: portalHref("/"), label: "Home", Icon: IconHome, group: "discover", mobile: true },
+    { id: "explore", href: portalHref("/explore"), label: "Explore", Icon: IconSearch, group: "discover" },
+    { id: "communities", href: portalHref("/explore?view=communities"), label: "Communities", Icon: IconGrid, group: "act" },
+    { id: "events", href: portalHref("/explore?view=events"), label: "Events", Icon: IconCalendar, group: "act" },
+    { id: "news", href: portalHref("/explore?view=news"), label: "Civic News", Icon: IconFileText, group: "act" },
+    { id: "pulse", href: portalHref("/dashboard"), label: "Janark Pulse", Icon: IconMapPin, group: "insights", mobile: true },
+    { id: "institutions", href: portalHref("/explore?view=institutions"), label: "Public Institutions", Icon: IconHome, group: "help" },
+    // Existing mobile bottom tabs.
+    { id: "petitions", href: portalHref("/petitions"), label: "Petitions", Icon: IconMegaphone, group: "you", mobile: true },
+    { id: "profile", href: portalHref("/login"), label: "Profile", Icon: IconUser, group: "you", match: portalHref("/u"), mobile: true },
   ];
 }
 
@@ -139,7 +54,7 @@ export const PORTAL_NAV: NavItem[] = getPortalNav();
 export function navIsActive(
   pathname: string,
   item: NavItem,
-  _search = "",
+  search = "",
 ): boolean {
   const isPortalHome =
     pathname === PORTAL_BASE ||
@@ -150,6 +65,10 @@ export function navIsActive(
     return isPortalHome;
   }
 
+  if (pathname === portalHref("/explore")) {
+    const view = new URLSearchParams(search).get("view") || "explore";
+    return item.id === (view === "impact" ? "pulse" : view);
+  }
   const base = item.match ?? item.href.split("?")[0]!;
   return pathname === base || pathname.startsWith(`${base}/`);
 }

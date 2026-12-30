@@ -16,6 +16,8 @@ function validRow(field: string, row: unknown) {
   const item = row as Record<string, unknown>;
   const text = (key: string) => typeof item[key] === "string";
   const count = (key: string) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0;
+  if (field === "hashtags") return text("tag") && count("count");
+  if (field === "notices") return text("id") && text("title") && (item.description == null || text("description"));
   if (field === "people") return text("anonId") && text("label") && count("followers") &&
     Array.isArray(item.posts) && item.posts.every(post => typeof post?.href === "string" && typeof post.title === "string");
   if (!text("id") || !text("title")) return false;

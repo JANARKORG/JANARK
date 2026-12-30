@@ -1,0 +1,33 @@
+{
+  "version": "communities.v1",
+  "categories": {
+    "public-services": "Public services",
+    "transport": "Transport",
+    "environment": "Environment",
+    "health": "Health",
+    "education": "Education",
+    "accessibility": "Accessibility",
+    "housing": "Housing",
+    "other": "Other civic issues"
+  },
+  "scopes": [
+    "national",
+    "state",
+    "district",
+    "block",
+    "town",
+    "city",
+    "ward",
+    "village",
+    "locality",
+    "residential",
+    "none"
+  ],
+  "purposes": [
+    "geographic",
+    "interest",
+    "resident-association",
+    "institution-campus",
+    "initiative"
+  ]
+}

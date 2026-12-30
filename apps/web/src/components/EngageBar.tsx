@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthModal";
 import type { EngageTarget } from "@/lib/engage";
 import { CommentThread } from "@/components/CommentThread";
@@ -55,6 +55,7 @@ export function EngageBar({
     score: 0,
     myVote: null,
   });
+  const latestCounts = useRef(counts);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showComments, setShowComments] = useState(!barOnly);
@@ -97,6 +98,7 @@ export function EngageBar({
             ? null
             : Number(data.myVote),
       };
+      latestCounts.current = next;
       setCounts(next);
       onChange?.(next);
     } catch {
@@ -147,6 +149,7 @@ export function EngageBar({
         score: data.score ?? 0,
         myVote: data.myVote ?? null,
       };
+      latestCounts.current = next;
       setCounts(next);
       onChange?.(next);
     } finally {
@@ -233,11 +236,10 @@ export function EngageBar({
           targetType={targetType}
           targetId={targetId}
           onCountChange={(n) => {
-            setCounts((c) => {
-              const next = { ...c, commentCount: n };
-              onChange?.(next);
-              return next;
-            });
+            const next = { ...latestCounts.current, commentCount: n };
+            latestCounts.current = next;
+            setCounts(next);
+            onChange?.(next);
           }}
         />
       )}

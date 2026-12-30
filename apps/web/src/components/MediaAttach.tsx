@@ -17,6 +17,7 @@ type Props = {
   className?: string;
   /** Comments: GIF only — link field stays hidden until the add button is used */
   gifOnly?: boolean;
+  onUploading?: (busy: boolean) => void;
   /**
    * Optional collapsed “Add attachment” control (default for optional media).
    * Set false to always show the fields (e.g. memes with required).
@@ -62,6 +63,7 @@ export function MediaAttach({
   label = "Attachment",
   className = "",
   gifOnly,
+  onUploading,
   collapsed,
 }: Props) {
   const { ensureAuth } = useAuth();
@@ -73,6 +75,7 @@ export function MediaAttach({
     value.startsWith("/uploads/") ? "upload" : "link",
   );
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onUploading?.(busy); }, [busy, onUploading]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -170,6 +173,9 @@ export function MediaAttach({
       if (!root) return;
       const scope = root.closest("form") ?? root;
       const active = document.activeElement;
+      // Multiple editors can be open. A page-level paste belongs to the main composer only.
+      if (active === document.body && scope.matches("[data-comment-composer]") &&
+          !scope.matches('[data-comment-composer="comment"]')) return;
       if (
         active &&
         active !== document.body &&

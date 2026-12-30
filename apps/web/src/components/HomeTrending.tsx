@@ -6,10 +6,6 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FeedDiscovery } from "./FeedDiscovery";
 import { FeedCard } from "@/components/Ui";
-import {
-  FeedAdBreak,
-  useFeedAdBreakIndexes,
-} from "@/components/ads/FeedAdBreak";
 import { FeedEngage } from "@/components/FeedEngage";
 import { HashtagFilter, InlineTags } from "@/components/HashtagFilter";
 import { IconFilter, IconX } from "@/components/Icons";
@@ -96,7 +92,9 @@ function HomeTrendingInner() {
   const type = searchParams.get("type") || "all";
   /** Sort from URL only — prefs apply as fallback without counting as a filter. */
   const urlSort = searchParams.get("sort");
-  const sort = urlSort || prefs.feedSort || "trending";
+  const exploring = pathname === portalHref("/explore");
+  const nearby = exploring && searchParams.get("tab") === "near";
+  const sort = urlSort || (exploring ? "trending" : prefs.feedSort || "trending");
   const tag = (searchParams.get("tag") || "").replace(/^#/, "");
   const qParam = searchParams.get("q") || "";
   const country = searchParams.get("country") || "";
@@ -181,10 +179,6 @@ function HomeTrendingInner() {
     return posts.filter((p) => p.type !== "share");
   }, [posts, prefs.showSharesInFeed, type]);
 
-  const adBreaks = useFeedAdBreakIndexes(
-    visiblePosts.length,
-    queryString,
-  );
 
   /** Tab badge for All — exclude shares when that pref hides them. */
   const allTabCount = useMemo(() => {
@@ -378,8 +372,7 @@ function HomeTrendingInner() {
     hasFilters,
   ]);
 
-  const filterPanel = (
-    <div className="space-y-5 p-4 sm:p-5">
+  const locationFields = (
       <div>
         <p className="mb-2 text-xs font-medium text-navy">Location</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -439,6 +432,10 @@ function HomeTrendingInner() {
           </label>
         </div>
       </div>
+  );
+  const filterPanel = (
+    <div className="space-y-5 p-4 sm:p-5">
+      {locationFields}
 
       <div>
         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
@@ -526,7 +523,13 @@ function HomeTrendingInner() {
 
   return (
     <section className="mx-auto max-w-[860px] px-4 pb-8 sm:px-7">
-      <h1 className="sr-only">Community Feed</h1>
+      {!exploring && <h1 className="sr-only">Community Feed</h1>}
+      {nearby && !filterOpen && (
+        <div className="mb-4">
+          <p className="mb-3 text-sm text-muted">Choose your area to see local posts. Until then, the feed covers all locations.</p>
+          {locationFields}
+        </div>
+      )}
       <FeedDiscovery posts={visiblePosts} />
 
       {filterSummary.length > 0 ? (
@@ -729,9 +732,8 @@ function HomeTrendingInner() {
             </div>
           </div>
         )}
-        {visiblePosts.map((item, index) => (
+        {visiblePosts.map((item) => (
           <div key={item.id}>
-            <FeedAdBreak index={index} breakIndexes={adBreaks} />
             <div className="min-w-0 py-4 sm:py-5">
             <FeedCard
               {...item}

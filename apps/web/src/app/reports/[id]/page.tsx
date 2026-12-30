@@ -3,7 +3,6 @@ import { hasLinkedAuthor } from "@/lib/identity";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { AdSlot } from "@/components/ads/AdSlot";
 import { ReportActions } from "@/components/ReportActions";
 import { ReportOwnControls } from "@/components/ReportOwnControls";
 import { AuthorLink } from "@/components/AuthorLink";
@@ -86,7 +85,6 @@ export default async function ReportDetailPage({ params }: Props) {
       <div className="mt-4 border-t border-line pt-2">
         <ReportActions reportId={report.id} />
       </div>
-      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }

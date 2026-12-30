@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "@/components/AuthModal";
+import { rememberAvatar } from "./ProfileAvatar";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   DEFAULT_PREFERENCES,
@@ -110,6 +111,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
       const remote = await fetchSettings();
       if (remote) {
+        rememberAvatar(anonId, remote.avatarId);
         applyBlob(remote, anonId);
       } else if (!cached) {
         // First login — seed server from defaults (or migrate old device prefs once)

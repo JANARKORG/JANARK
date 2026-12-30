@@ -359,6 +359,7 @@ function DashboardInner() {
           <h1 className="font-display mt-1 text-3xl tracking-tight text-navy sm:text-4xl">
             {pulse.pulseTitle}
           </h1>
+          <Link href={portalHref("/explore?view=impact")} className="mt-2 inline-block text-sm font-semibold text-link hover:underline">Impact Tracker →</Link>
           <p className="mt-2 max-w-xl text-sm text-muted">
             {pulse.pulseIntro}
           </p>

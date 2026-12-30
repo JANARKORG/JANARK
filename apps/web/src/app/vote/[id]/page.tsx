@@ -6,7 +6,6 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { mapProposal } from "@/lib/services";
-import { AdSlot } from "@/components/ads/AdSlot";
 import { VoteForm } from "@/components/VoteForm";
 import { NonBindingLabel } from "@/components/Ui";
 import { EngageBar } from "@/components/EngageBar";
@@ -154,7 +153,6 @@ export default async function VotePage({ params }: Props) {
           ))}
         </ul>
       </section>
-      <AdSlot placement="post-bottom" className="share-ad" />
     </PostDetail>
   );
 }

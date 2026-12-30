@@ -1,0 +1,200 @@
+import {chromium} from 'playwright';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const origin="http://localhost:"+(process.env.PARTICIPATION_PORT||3317);
+const header={Origin:origin};
+const nonce=randomUUID().slice(0,6);
+const slug='park-'+nonce;
+const button=(p,name)=>p.getByRole('button',{name,exact:true}).first();
+const api=async(c,url,data,method='POST',status=200)=>{
+ const res=await c.request.fetch(origin+'/api/'+url,{method,headers:{...header,'Idempotency-Key':randomUUID()},data});
+ const body=await res.json();
+ assert.equal(res.status(),status,url+' '+(body.code||body.error||res.status()));
+ return body;
+};
+async function login(c,phone){
+ const {devCode}=await api(c,'auth/phone/request',{phone});
+ assert.ok(devCode);
+ return (await api(c,'auth/phone/verify',{phone,code:devCode})).session.anonId;
+}
+const go=async(p,path)=>{
+ await p.goto(origin+'/unreleased/'+path,{waitUntil:'domcontentloaded'});
+ await p.locator('main h1').first().waitFor();
+};
+async function submit(p,label){
+ await button(p,label).click();
+ await p.getByRole('dialog').getByText('Confirm',{exact:true}).click();
+ await p.locator('dialog[open]').waitFor({state:'hidden'});
+}
+test('real Janark OTP, UI submission, independent review, scoped links and private participation',async t=>{
+ const b=await chromium.launch();
+ t.after(()=>b.close());
+ const [owner,review,member]=await Promise.all([1,2,3].map(()=>b.newContext({viewport:{width:1366,height:850}})));
+ assert.equal((await owner.request.get(origin+'/api/communities/availability')).status(),200);
+ const user=await login(owner,'0000000001');
+ await login(review,'0000000000');
+ const p=await owner.newPage();
+ const errors=[];
+ p.setDefaultTimeout(8000);
+ p.on('pageerror',e=>errors.push(e.message.slice(0,100)));
+ t.after(async()=>{if(!p.isClosed())console.log((await p.locator('main').innerText().catch(()=>'' )).slice(0,360),errors)});
+ await go(p,'communities/request');
+ await p.getByLabel('Community name').fill('Park '+nonce);
+ await p.getByLabel('Description').fill('Synthetic civic test');
+ await button(p,'Continue').click();
+ await button(p,'Continue').click();
+ await p.locator('main input[type=checkbox]').check();
+ await submit(p,'Submit for review');
+ await p.waitForURL('**/communities/mine');
+ const workspace=(client,k)=>api(client,k+'/workspace',undefined,'GET');
+ const draft=(await workspace(review,'communities')).drafts.find(d=>d.data.name==='Park '+nonce);
+ assert.ok(draft);
+ const g=draft.id;
+ const approval={action:'approveDraft',id:g,version:1,slug,reason:'Synthetic review'};
+ await api(owner,'communities/workspace',approval,'POST',403);
+ await api(review,'communities/workspace',approval);
+ await go(p,'events/new');
+ await p.getByLabel('Event title').fill('Walk '+nonce);
+ await p.getByLabel('Purpose').fill('Synthetic event');
+ await p.getByLabel('Starts · IST').fill('2030-01-05T10:00');
+ await p.getByLabel('Ends · IST').fill('2030-01-05T11:00');
+ await p.getByLabel('Public meeting area').fill('Test square');
+ await button(p,'Continue').click();
+ for(const label of ['Participation guidelines','Accessibility','Safety guidance'])await p.getByLabel(label,{exact:true}).fill('Test');
+ await p.getByRole('combobox',{name:'Registration'}).selectOption('open');
+ await submitStep(p);
+ await p.waitForURL('**/events/mine');
+ const event=(await workspace(review,'events')).drafts.find(d=>d.data.title==='Walk '+nonce);
+ const e=event.id;
+ await api(review,'events/workspace',{...approval,id:e});
+ const info=(c,k,id)=>api(c,k+'/workspace/'+id,undefined,'GET');
+ const action=async(c,k,id,action,params={},status=200)=>api(c,k+'/workspace',{id,version:(await info(c,k,id)).revision,action,...params},'POST',status);
+ await action(owner,'events',e,'propose',{other:slug});
+ assert.equal((await info(member,'communities',g)).links.length,0);
+ await action(owner,'communities',g,'accept',{other:e});
+ assert.equal((await info(member,'communities',g)).links[0].publicId,e);
+ const m=await member.newPage();
+ m.setDefaultTimeout(8000);
+ await m.setViewportSize({width:360,height:800});
+ await go(m,'communities/'+slug);
+ await button(m,'Join').click();
+ await m.getByRole('dialog').first().waitFor();
+ assert.equal((await member.request.get(origin+'/api/communities/mine')).status(),401);
+ await m.getByPlaceholder('10-digit mobile').fill('0000000002');
+ await button(m,'Send OTP').click();
+ const code=await m.locator('[role=dialog] strong').filter({hasText:/^\d{6}$/}).innerText();
+ await m.getByPlaceholder('6-digit OTP').fill(code);
+ await m.getByRole('dialog').getByRole('button',{name:'Log in',exact:true}).click();
+ await button(m,'Confirm').waitFor();
+ assert.equal((await api(member,'communities/mine',undefined,'GET')).items.length,0);
+ await button(m,'Confirm').click();
+ await button(m,'Leave').waitFor();
+ await go(m,'events/'+e);
+ await submit(m,'Register');
+ await button(m,'Withdraw registration').waitFor();
+ assert.equal(await m.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await action(member,'events',e,'cancelled',{},403);
+ await action(owner,'events',e,'reschedule',{start:'2030-01-06T10:00',end:'2030-01-06T11:00'});
+ await go(m,'events/'+e);
+ await submit(m,'Reconfirm registration');
+ await action(owner,'communities',g,'unlink',{other:e});
+ assert.equal((await info(member,'communities',g)).links.length,0);
+ assert.ok((await info(member,'events',e)).registration);
+ await action(owner,'events',e,'cancelled');
+ assert.equal((await info(member,'events',e)).registration,undefined);
+ assert.equal((await info(owner,'events',e)).queue.length,0);
+ assert.ok(user);
+ assert.deepEqual(errors,[]);
+});
+async function submitStep(p){
+ await button(p,'Continue').click();
+ await p.locator('main input[type=checkbox]').check();
+ await submit(p,'Submit for review');
+}
+
+test('approved registration, moderation, privacy and transfer on real routes',async t=>{
+ const browser=await chromium.launch();
+ t.after(()=>browser.close());
+ const create=async phone=>{
+   const c=await browser.newContext();
+   const anon=await login(c,phone);
+   return {c,anon};
+ };
+ const {c:a}=await create('0000000005');
+ const {c:b,anon}=await create('0000000006');
+ const {c:r}=await create('0000000003');
+ const {c:r2}=await create('0000000000');
+ const group='communities',event='events';
+ const get=(client,k,id='')=>api(client,k+'/workspace'+(id?'/'+id:''),undefined,'GET');
+ const post=(client,k,body,status=200)=>api(client,k+'/workspace',body,'POST',status);
+ const act=async(client,k,id,action,params={},status=200)=>post(client,k,{id,version:(await get(client,k,id)).revision,action,...params},status);
+ async function publish(k,data,slug){
+   const draft=await post(a,k,{action:'save',data});
+   assert.ok(!(await get(b,k)).drafts.some(d=>d.id===draft.id));
+   await post(b,k,{id:draft.id,action:'submit',version:1,confirmed:true,data},403);
+   await post(a,k,{id:draft.id,action:'submit',version:1,confirmed:true,data});
+   await post(r,k,{id:draft.id,version:2,action:'approveDraft',slug,reason:'Test policy'});
+   return draft.id;
+ }
+ const model={name:'Test group',description:'Synthetic test',membership:'approval',scope:'none',purpose:'interest',category:'health',rules:'No spam'};
+ const g=await publish(group,model,'local-'+nonce);
+ const g2=await publish(group,model,'other-'+nonce);
+ const {notice}=await api(a,'notices',{title:'Synthetic notice '+nonce,description:'Fixture',acceptedTerms:true,termsVersion:'2026-07-21.3'},'POST',201);
+ await act(a,group,g,'record',{url:notice.publicId});
+ const entry=(await get(b,group,g)).entries.find(x=>x.kind==='record');
+ assert.equal(entry.url,'/notice/'+notice.id);
+ await act(a,group,g,'hide',{entryId:entry.id});
+ assert.ok(!(await get(b,group,g)).entries.some(x=>x.id===entry.id));
+ const original=(await api(a,'notices',undefined,'GET')).notices.find(n=>n.publicId===notice.publicId);
+ assert.equal(original.id,notice.id);
+ assert.equal(original.signatures,notice.signatures);
+ await api(b,group+'/'+g+'/join',{confirmed:true,ruleVersion:1},'POST',202);
+ const queue=(await api(a,group+'/'+g+'/manage/requests',undefined,'GET')).items;
+ assert.equal(queue[0].anonId,anon);
+ await api(a,group+'/'+g+'/requests/'+queue[0].requestId+'/decision',{decision:'approve'});
+ await act(a,group,g,'transfer',{handle:anon});
+ assert.equal((await get(b,group,g)).owner,false);
+ await act(b,group,g,'acceptTransfer');
+ assert.equal((await get(b,group,g)).owner,true);
+ await act(a,group,g,'rules',{text:'Forbidden'},403);
+ const data={title:'Consultation',purpose:'Synthetic test',format:'consultation',startsAt:'2030-01-01T10:00',endsAt:'2030-01-01T12:00',
+   publicArea:'Test area',guidelines:'Test',accessibility:'Test',safety:'Test',claimStatus:'unknown',registration:'approval',capacity:'1',provenance:'citizen'};
+ const e=await publish(event,data);
+ for(const [id,owner] of [[g,b],[g2,a]]){
+   await act(a,event,e,'propose',{other:id});
+   await act(owner,group,id,'accept',{other:e});
+ }
+ assert.equal((await get(b,event,e)).links.length,2);
+ await api(b,event+'/'+e+'/registration',{confirmed:true,version:1},'PUT',202);
+ const requests=(await get(a,event,e)).queue;
+ assert.deepEqual(Object.keys(requests[0]),['id']);
+ await act(a,event,e,'admit',{requestId:requests[0].id});
+ assert.ok((await get(b,event,e)).registration);
+ await act(a,group,g2,'unlink',{other:e});
+ assert.equal((await get(b,event,e)).links.length,1);
+ await act(b,event,e,'report',{reason:'Test report'});
+ const complaint=(await get(r,event)).cases.find(c=>c.scope===e);
+ await post(r,event,{action:'restrict',id:e,caseId:complaint.id,reason:'Synthetic restriction'});
+ assert.equal((await get(b,group,g)).links.length,0);
+ assert.equal((await b.request.get(origin+'/api/events/'+e)).status(),404);
+ await api(b,event+'/'+e+'/registration',{},'DELETE');
+ await post(r,event,{action:'restore',id:e,caseId:complaint.id,reason:'Conflict'},403);
+ await post(r2,event,{action:'restore',id:e,caseId:complaint.id,reason:'Independent review'});
+ const protest=await publish(event,{...data,format:'sit-in',registration:'none'});
+ await api(b,event+'/'+protest+'/registration',{confirmed:true,version:1},'PUT',409);
+ await act(b,event,protest,'saved',{enabled:true});
+ assert.deepEqual((await get(a,event,protest)).preferences,[]);
+ assert.deepEqual((await get(b,event,protest)).preferences,['saved']);
+ const privacy=await api(b,'events/privacy',undefined,'GET');
+ assert.ok(privacy.items.some(item=>item.publicId===protest&&item.action==='saved'));
+ await post(b,event,{id:protest,action:'removePreference',text:'saved'});
+ assert.deepEqual((await get(b,event,protest)).preferences,[]);
+ const p=await b.newPage();
+ for(const width of [320,768,1440]){
+   await p.setViewportSize({width,height:800});
+   await go(p,'events/'+protest);
+   assert.equal(await button(p,'Register').count(),0);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ }
+});

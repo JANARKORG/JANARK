@@ -1,0 +1,148 @@
+model CivicPlace {
+  id                String              @id
+  source            String
+  sourceId          String
+  name              String
+  level             String
+  parentId          String?
+  CivicPlace        CivicPlace?         @relation("CivicPlaceToCivicPlace", fields: [parentId], references: [id], onDelete: Restrict)
+  other_CivicPlace  CivicPlace[]        @relation("CivicPlaceToCivicPlace")
+  CivicPlaceAlias   CivicPlaceAlias[]
+  CommunityLocation CommunityLocation[]
+
+  @@unique([source, sourceId])
+  @@index([parentId])
+}
+
+model CivicPlaceAlias {
+  placeId    String
+  language   String
+  alias      String
+  CivicPlace CivicPlace @relation(fields: [placeId], references: [id])
+
+  @@id([placeId, language, alias])
+}
+
+model Community {
+  id                   String                 @id
+  publicId             String                 @unique
+  name                 String
+  description          String
+  purpose              String
+  category             String
+  scope                String
+  provenance           String                 @default("janark")
+  visibility           String                 @default("public")
+  membership           String
+  posting              String                 @default("disabled")
+  state                String                 @default("draft")
+  revision             Int                    @default(1)
+  coverageUntil        DateTime?
+  approvedAt           DateTime?
+  createdAt            DateTime               @default(now())
+  CommunityAudit       CommunityAudit[]
+  CommunityFollow      CommunityFollow[]
+  CommunityJoinRequest CommunityJoinRequest[]
+  CommunityLocation    CommunityLocation[]
+  CommunityMembership  CommunityMembership[]
+  CommunityRule        CommunityRule[]
+  CommunitySlug        CommunitySlug[]
+  CommunityTransfer    CommunityTransfer?
+  EventCommunity       EventCommunity[]
+
+  @@index([state, visibility, createdAt, publicId])
+  @@index([state, visibility, name, publicId])
+}
+
+model CommunityAudit {
+  id            String    @id
+  communityId   String
+  revision      Int
+  actorRef      String
+  action        String
+  reason        String
+  policyVersion String
+  createdAt     DateTime  @default(now())
+  Community     Community @relation(fields: [communityId], references: [id])
+
+  @@unique([communityId, revision])
+}
+
+model CommunityFollow {
+  communityId   String
+  accountId     String
+  PhoneIdentity PhoneIdentity @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  Community     Community     @relation(fields: [communityId], references: [id])
+
+  @@id([communityId, accountId])
+  @@index([accountId])
+}
+
+model CommunityJoinRequest {
+  id            String        @id
+  communityId   String
+  accountId     String
+  ruleVersion   Int
+  state         String        @default("pending")
+  reason        String?
+  createdAt     DateTime      @default(now())
+  PhoneIdentity PhoneIdentity @relation(fields: [accountId], references: [id])
+  Community     Community     @relation(fields: [communityId], references: [id])
+
+  @@index([accountId, createdAt])
+  @@index([communityId, state])
+}
+
+model CommunityLocation {
+  communityId   String
+  placeId       String
+  justification String?
+  CivicPlace    CivicPlace @relation(fields: [placeId], references: [id])
+  Community     Community  @relation(fields: [communityId], references: [id])
+
+  @@id([communityId, placeId])
+  @@index([placeId])
+}
+
+model CommunityMembership {
+  communityId   String
+  accountId     String
+  ruleVersion   Int
+  owner         Boolean       @default(false)
+  moderator     Boolean       @default(false)
+  joinedAt      DateTime      @default(now())
+  PhoneIdentity PhoneIdentity @relation(fields: [accountId], references: [id])
+  Community     Community     @relation(fields: [communityId], references: [id])
+
+  @@id([communityId, accountId])
+  @@index([accountId])
+}
+
+model CommunityRule {
+  communityId String
+  version     Int
+  body        String
+  publishedAt DateTime
+  Community   Community @relation(fields: [communityId], references: [id])
+
+  @@id([communityId, version])
+}
+
+model CommunitySlug {
+  slug        String    @id
+  communityId String
+  current     Boolean   @default(true)
+  Community   Community @relation(fields: [communityId], references: [id])
+
+  @@index([communityId])
+}
+
+model CommunityTransfer {
+  communityId                                                String       @id
+  fromAccount                                                String
+  toAccount                                                  String
+  expiresAt                                                  DateTime
+  PhoneIdentity_CommunityTransfer_toAccountToPhoneIdentity   PhoneIdentity @relation("CommunityTransfer_toAccountToPhoneIdentity", fields: [toAccount], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  PhoneIdentity_CommunityTransfer_fromAccountToPhoneIdentity PhoneIdentity @relation("CommunityTransfer_fromAccountToPhoneIdentity", fields: [fromAccount], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  Community                                                  Community    @relation(fields: [communityId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}

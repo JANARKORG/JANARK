@@ -1,0 +1,123 @@
+model CivicEvent {
+  id                   String                 @id
+  publicId             String                 @unique
+  organiserId          String
+  schedule             String                 @default("scheduled")
+  enforcement          String                 @default("restricted")
+  sensitive            Boolean                @default(true)
+  approvedVersion      Int?
+  revision             Int                    @default(1)
+  createdAt            DateTime               @default(now())
+  approvalRequired     Boolean                @default(false)
+  externalSource       String?
+  advisory             String?
+  claimStatus          String                 @default("unknown")
+  PhoneIdentity        PhoneIdentity          @relation(fields: [organiserId], references: [id])
+  EventCommunity       EventCommunity[]
+  EventPreference      EventPreference[]
+  EventRegistration    EventRegistration[]
+  EventRevision        EventRevision[]
+  EventUpdate          EventUpdate[]
+  RegistrationDecision RegistrationDecision[]
+
+  @@index([enforcement, schedule, publicId])
+}
+
+model EventCommunity {
+  eventId     String
+  communityId String
+  state       String
+  Community   Community  @relation(fields: [communityId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  CivicEvent  CivicEvent @relation(fields: [eventId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([eventId, communityId])
+}
+
+model EventPreference {
+  eventId       String
+  accountId     String
+  kind          String
+  PhoneIdentity PhoneIdentity @relation(fields: [accountId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  CivicEvent    CivicEvent    @relation(fields: [eventId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([eventId, accountId, kind])
+}
+
+model EventRegistration {
+  eventId          String
+  accountId        String
+  confirmedVersion Int
+  holdUntil        DateTime?
+  PhoneIdentity    PhoneIdentity @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  CivicEvent       CivicEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, accountId])
+  @@index([accountId])
+}
+
+model EventRevision {
+  eventId        String
+  version        Int
+  review         String        @default("draft")
+  title          String
+  format         String
+  purpose        String
+  demands        String?
+  authorities    String?
+  organiserLabel String
+  provenance     String
+  startsAt       DateTime
+  endsAt         DateTime
+  timeZone       String
+  publicArea     String?
+  publicUrl      String?
+  capacity       Int?
+  registration   Boolean       @default(false)
+  guidelines     String
+  accessibility  String
+  safety         String
+  CivicEvent     CivicEvent    @relation(fields: [eventId], references: [id])
+  EventSource    EventSource[]
+
+  @@id([eventId, version])
+  @@index([review, startsAt, eventId])
+}
+
+model EventSource {
+  id            String        @id
+  eventId       String
+  version       Int
+  kind          String
+  attribution   String
+  publicUrl     String?
+  claim         String        @default("unknown")
+  verification  String        @default("unverified")
+  issuedAt      DateTime?
+  checkedAt     DateTime?
+  EventRevision EventRevision @relation(fields: [eventId, version], references: [eventId, version])
+
+  @@index([eventId, version])
+}
+
+model EventUpdate {
+  eventId       String
+  revision      Int
+  kind          String
+  publicSummary String
+  effectiveAt   DateTime
+  followUpAt    DateTime?
+  CivicEvent    CivicEvent @relation(fields: [eventId], references: [id])
+
+  @@id([eventId, revision])
+}
+
+model RegistrationDecision {
+  id            String        @id
+  eventId       String
+  accountId     String
+  version       Int
+  PhoneIdentity PhoneIdentity @relation(fields: [accountId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  CivicEvent    CivicEvent    @relation(fields: [eventId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([eventId, accountId], map: "sqlite_autoindex_RegistrationDecision_2")
+}

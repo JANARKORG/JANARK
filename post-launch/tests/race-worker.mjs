@@ -1,0 +1,11 @@
+import { parentPort, workerData } from 'node:worker_threads';
+import { DatabaseSync } from 'node:sqlite';
+import { participate } from '../../apps/web/src/lib/participation/participation.mjs';
+const {file,options,command,signal}=workerData;
+const db=new DatabaseSync(file);
+db.exec('PRAGMA busy_timeout=5000');
+parentPort.postMessage('ready');
+Atomics.wait(new Int32Array(signal),0,0,10000);
+const response=participate({...options,db},command);
+db.close();
+parentPort.postMessage([response.status,await response.json()]);

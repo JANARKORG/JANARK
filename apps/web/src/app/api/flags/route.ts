@@ -43,7 +43,8 @@ async function submit(req: Request, body: Record<string, unknown>) {
   const targetId = typeof body.targetId === "string" ? body.targetId.trim() : "";
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   const detail = typeof body.detail === "string" ? body.detail.trim() : "";
-  if (!isEngageTarget(targetType) || !targetId || targetId.length > policy.maxTargetLength ||
+  const fundingConcern = targetType === "donation" && targetId === "policy";
+  if ((!fundingConcern && !isEngageTarget(targetType)) || !targetId || targetId.length > policy.maxTargetLength ||
       !policy.reasons.some((r) => r.id === reason) ||
       (body.detail != null && typeof body.detail !== "string") || detail.length > policy.maxDetailLength) {
     return liveJson({ error: "Invalid target, reason or explanation" }, { status: 400 });

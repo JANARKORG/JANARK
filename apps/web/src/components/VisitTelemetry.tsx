@@ -469,6 +469,8 @@ export function VisitTelemetry() {
   const lastMouseSample = useRef(0);
 
   useEffect(() => {
+    if (/\/(events|communities)(\/|$)/.test(pathname)) return;
+    if (pathname === "/donate" || pathname.endsWith("/donate/") || pathname === "/unreleased/donate") return;
     if (!stateRef.current) {
       stateRef.current = createState(pathname);
     }
@@ -485,6 +487,8 @@ export function VisitTelemetry() {
     });
 
     const onClick = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('a[href="/donate"]')) return;
+      if (e.target instanceof Element && e.target.closest('a[href*="/events"],a[href*="/communities"]')) return;
       state.clickEvents += 1;
       const t = e.target as HTMLElement | null;
       queueRef.current.push({

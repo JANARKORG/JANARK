@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { AdSlot } from "@/components/ads/AdSlot";
 import { fill, rules, sys, templates } from "@/lib/config";
 import { portalHref } from "@/lib/paths";
 
@@ -22,7 +21,8 @@ function activityLabel(count: number) {
   return fill(copy.activityPosts, { count });
 }
 
-export function PortalRightPanel({ discoveryRef, detailRails }: {
+export function PortalRightPanel({ discoveryRef, detailRails, showDonation }: {
+  showDonation: boolean;
   discoveryRef: (node: HTMLDivElement | null) => void; detailRails: boolean;
 }) {
   const pathname = usePathname();
@@ -136,11 +136,17 @@ export function PortalRightPanel({ discoveryRef, detailRails }: {
       )}
 
       <div className="shrink-0" ref={discoveryRef} />
-      <AdSlot placement="sidebar" className="mt-6 shrink-0" />
-      <AdSlot
-        placement="sidebar-below-trending"
-        className="mb-0 mt-6 shrink-0"
-      />
+      {showDonation && (
+        <section aria-label="Support Janark" className="mt-5 shrink-0 border-t border-line py-4 text-navy">
+          <h2 className="font-display text-xl">Support Janark</h2>
+          <p className="mt-1 text-sm leading-5 text-muted">
+            Contribute code, volunteer or share feedback. Financial contributions are not yet open.
+          </p>
+          <Link href="/donate" className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-amber px-4 text-sm font-semibold transition-colors hover:bg-amber/15 focus-visible:outline-2 focus-visible:outline-offset-2">
+            Ways to help →
+          </Link>
+        </section>
+      )}
 
       <Link
         href={portalHref("/dashboard")}
