@@ -26,7 +26,7 @@ export function contentTypeForKey(key: string): string {
 }
 
 export function isValidUploadKey(key: string): boolean {
-  return UPLOAD_KEY_RE.test(key.trim());
+  return key === key.trim() && UPLOAD_KEY_RE.test(key);
 }
 
 export type PutObjectInput = {

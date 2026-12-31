@@ -211,3 +211,24 @@ test("rehearse a failed auth migration followed by unrecorded schema changes", (
     assert.equal(db.prepare("SELECT topicTagsJson FROM CitizenReport WHERE id='r'").get().topicTagsJson, "[]");
   });
 });
+
+test("startup refuses inconsistent consent even with an intact migration ledger", t => {
+  const f = fixture(t);
+  f.run("deploy");
+  f.db(db => db.exec(`INSERT INTO PublicDemand (id,title,body,ask,locationLevel,updatedAt)
+    VALUES ('p','Private title','Text','Ask','city',CURRENT_TIMESTAMP)`));
+  f.verify();
+  f.db(db => db.exec("UPDATE PublicDemand SET supportCount=1"));
+  const report = inspectSnapshot(f.file);
+  assert.equal(report.status, "review-consent");
+  assert.equal(report.consent.countMismatch, 1);
+  assert.ok(!JSON.stringify(report).includes("Private title"));
+  f.db(db => {
+    db.exec("UPDATE PublicDemand SET supportCount=0");
+    const trigger = db.prepare("SELECT sql FROM sqlite_schema WHERE name='petition_version_immutable'").get().sql;
+    db.exec("DROP TRIGGER petition_version_immutable; UPDATE PetitionVersion SET snapshot='{}'");
+    db.exec(trigger);
+  });
+  assert.equal(inspectSnapshot(f.file).consent.wordingMismatch, 1);
+  assert.equal(classifySnapshot(f.file), "review-consent");
+});

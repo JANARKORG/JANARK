@@ -25,7 +25,7 @@ async function sendTwilio(to: string, body: string): Promise<SmsResult> {
   const res = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
     {
-      method: "POST",
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
       headers: {
         Authorization: `Basic ${auth}`,
         "Content-Type": "application/x-www-form-urlencoded",
@@ -48,7 +48,7 @@ async function sendMsg91(to: string, otp: string): Promise<SmsResult> {
 
   const mobile = to.replace(/^\+/, "");
   const res = await fetch("https://control.msg91.com/api/v5/flow/", {
-    method: "POST",
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
     headers: {
       authkey: authKey,
       "Content-Type": "application/json",

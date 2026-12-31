@@ -1,4 +1,5 @@
 import { requireCapability } from "@/lib/capabilities";
+import sharp from "sharp";
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
@@ -99,7 +100,25 @@ export async function POST(req: Request) {
 
   let form: FormData;
   try {
-    form = await req.formData();
+    // Bound the multipart envelope, including chunked bodies and extra fields.
+    const limit = MAX_BYTES + 64 * 1024;
+    const reader = req.body?.getReader();
+    if (!reader) throw new Error("Missing body");
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel().catch(() => {});
+        return NextResponse.json({ error: "Upload too large" }, { status: 413 });
+      }
+      chunks.push(new Uint8Array(value));
+    }
+    form = await new Response(new Blob(chunks), {
+      headers: { "Content-Type": req.headers.get("content-type") ?? "" },
+    }).formData();
   } catch {
     return NextResponse.json({ error: "Invalid upload" }, { status: 400 });
   }
@@ -118,7 +137,7 @@ export async function POST(req: Request) {
 
   const mime = (file.type || "").toLowerCase();
   const mapped = MIME_MAP[mime];
-  if (!mapped) {
+  if (!Object.hasOwn(MIME_MAP, mime) || !mapped) {
     return NextResponse.json(
       {
         error:
@@ -139,10 +158,30 @@ export async function POST(req: Request) {
     );
   }
 
+  let cleaned: Buffer = buf;
+  if (mapped.mediaType === "image" || mapped.mediaType === "gif") {
+    try {
+      const image = sharp(buf, { limitInputPixels: 24_000_000, failOn: "warning", animated: true });
+      const metadata = await image.metadata();
+      if (metadata.format !== (mapped.ext === "jpg" ? "jpeg" : mapped.ext) ||
+          ((metadata.pages ?? 1) > 1 && process.env.NODE_ENV === "production")) {
+        throw new Error("Unsupported image");
+      }
+      // Re-encode without retaining EXIF, GPS, profiles or trailing data.
+      if ((metadata.pages ?? 1) === 1) image.rotate();
+      cleaned = await image.toBuffer();
+      if (cleaned.length > MAX_BYTES) throw new Error("Image too large");
+    } catch {
+      return NextResponse.json({ error: "Invalid or unsupported image" }, { status: 400 });
+    }
+  } else if (process.env.NODE_ENV === "production") {
+    return NextResponse.json({ error: "Video uploads are paused" }, { status: 403 });
+  }
+
   try {
     const stored = await getStorageProvider().putObject({
       key,
-      body: buf,
+      body: cleaned,
       contentType: mime,
     });
     const { trackInteraction } = await import("@/lib/interactions");
@@ -160,9 +199,8 @@ export async function POST(req: Request) {
       mediaType: mapped.mediaType,
       size: stored.size,
     });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "Upload failed";
-    console.error("[upload]", msg);
+  } catch {
+    console.error("[upload] storage unavailable");
     return NextResponse.json({ error: "Upload failed" }, { status: 502 });
   }
 }

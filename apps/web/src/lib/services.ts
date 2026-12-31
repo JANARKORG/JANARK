@@ -978,8 +978,8 @@ export async function mirrorFeedCard(
 ): Promise<void> {
   try {
     await FeedPost.create(doc);
-  } catch (err) {
-    console.error("[janark] dual-write FeedPost failed", err);
+  } catch {
+    console.error("[janark] dual-write FeedPost failed");
   }
 }
 

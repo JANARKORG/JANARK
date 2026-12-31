@@ -148,7 +148,7 @@ export function PhoneAuth({ onVerified }: Props) {
           type="button"
           className="text-xs text-link underline"
           onClick={() => {
-            void clearPhoneSession().then(() => setSession(null));
+            void clearPhoneSession().then(confirmed => { if (confirmed) setSession(null); });
           }}
         >
           Log out

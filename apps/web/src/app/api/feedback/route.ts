@@ -85,8 +85,8 @@ export async function POST(req: Request) {
       id: row.id,
       successBody: fill(modal.successBody, { name: brand.name }),
     });
-  } catch (e) {
-    console.error("landing feedback failed", e);
+  } catch {
+    console.error("landing feedback failed");
     return NextResponse.json({ error: modal.errorGeneric }, { status: 500 });
   }
 }

@@ -84,8 +84,8 @@ export async function POST(req: Request) {
         where: { id: memeMatch[1] },
         data: { shareCount: { increment: 1 } },
       });
-    } catch (err) {
-      console.error("[janark] meme shareCount increment failed", err);
+    } catch {
+      console.error("[janark] meme shareCount increment failed");
     }
   }
 

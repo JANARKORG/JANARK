@@ -33,3 +33,19 @@ export function temporarilyUnavailable(area: string, cause: unknown) {
     { status: 503, headers: { "Retry-After": "15" } },
   );
 }
+
+const commentErrors = new Map([
+  ["Invalid reply parent", 400],
+  ["Anonymous identity required", 403],
+  ["Write a comment or attach media", 400],
+  ["Comment must be at most 4000 characters", 400],
+  ["Not found", 404],
+  ["Forbidden", 403],
+]);
+
+export function commentFailure(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  const status = commentErrors.get(message);
+  return status ? liveJson({ error: message }, { status })
+    : liveJson({ error: "Could not save the comment change. Check the thread before retrying." }, { status: 503 });
+}

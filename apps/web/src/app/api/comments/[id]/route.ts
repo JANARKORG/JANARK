@@ -2,7 +2,7 @@ import { commentVisibilityReady } from "@/lib/comment-visibility";
 import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
-import { guardFail, liveJson } from "@/lib/http";
+import { commentFailure, guardFail, liveJson } from "@/lib/http";
 import {
   deleteEngageComment,
   listEngageComments,
@@ -69,10 +69,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     );
     return liveJson({ ok: true, comments });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Failed";
-    const status =
-      msg === "Not found" ? 404 : msg === "Forbidden" ? 403 : 400;
-    return NextResponse.json({ error: msg }, { status });
+    return commentFailure(e);
   }
 }
 
@@ -110,9 +107,6 @@ export async function DELETE(req: Request, ctx: Ctx) {
     );
     return liveJson({ ok: true, comments });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Failed";
-    const status =
-      msg === "Not found" ? 404 : msg === "Forbidden" ? 403 : 400;
-    return NextResponse.json({ error: msg }, { status });
+    return commentFailure(e);
   }
 }

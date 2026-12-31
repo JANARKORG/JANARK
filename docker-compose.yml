@@ -4,16 +4,30 @@ services:
   # and do NOT set ALLOW_HTTP_SITE_URL. Pass AdSense vars from the host .env.
   mongo:
     image: mongo:7
+    networks: [database]
+    command: ["mongod", "--auth", "--bind_ip_all", "--tlsMode", "requireTLS",
+              "--tlsCertificateKeyFile", "/run/secrets/mongo_server",
+              "--tlsCAFile", "/run/secrets/mongo_ca", "--tlsAllowConnectionsWithoutCertificates"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: janark_operator
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo_root
+      MONGO_INITDB_DATABASE: janark
+    secrets: [mongo_root, mongo_app, mongo_ca, mongo_server]
     restart: unless-stopped
     volumes:
       - janark_mongo:/data/db
+      - ./docker/init-mongo.js:/docker-entrypoint-initdb.d/janark.js:ro
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--tls", "--tlsCAFile", "/run/secrets/mongo_ca", "janark", "--eval", "db.auth('janark_app', require('fs').readFileSync('/run/secrets/mongo_app','utf8').trim()); db.getCollection('feedposts').findOne({}, {_id:1})"]
+      start_period: 30s
       interval: 5s
       timeout: 5s
       retries: 10
 
   app:
+    networks: [default, database]
+    secrets: [mongo_app, mongo_ca]
+    security_opt: ["no-new-privileges:true"]
     build:
       context: .
       args:
@@ -22,7 +36,7 @@ services:
         NEXT_PUBLIC_ADSENSE_PUBLISHER_ID: ${NEXT_PUBLIC_ADSENSE_PUBLISHER_ID:-}
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     environment:
       NODE_ENV: production
       JANARK_PROJECTION_WORKER: "1"
@@ -31,10 +45,12 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: 3000
       DATABASE_URL: file:/data/janark.db
-      MONGODB_URI: mongodb://mongo:27017/janark
+      UPLOAD_DIR: /var/lib/janark/uploads
+      MONGODB_URI: "mongodb://mongo:27017/janark?tls=true&tlsCAFile=/run/secrets/mongo_ca"
+      MONGO_APP_PASSWORD_FILE: /run/secrets/mongo_app
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
       # Local compose demo is HTTP — required so prod security checks allow http://localhost
-      ALLOW_HTTP_SITE_URL: ${ALLOW_HTTP_SITE_URL:-1}
+      ALLOW_HTTP_SITE_URL: ${ALLOW_HTTP_SITE_URL:-0}
       NEXT_PUBLIC_ADS_ENABLED: ${NEXT_PUBLIC_ADS_ENABLED:-}
       NEXT_PUBLIC_ADSENSE_PUBLISHER_ID: ${NEXT_PUBLIC_ADSENSE_PUBLISHER_ID:-}
       ADS_TXT_LINES: ${ADS_TXT_LINES:-}
@@ -46,9 +62,10 @@ services:
       NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR_BELOW_TRENDING: ${NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR_BELOW_TRENDING:-}
       NEXT_PUBLIC_ADSENSE_SLOT_MOBILE_BOTTOM: ${NEXT_PUBLIC_ADSENSE_SLOT_MOBILE_BOTTOM:-}
       # Use DOCKER_* so a local .env with weak/dev salts does not break production checks
-      PHONE_HASH_SALT: ${DOCKER_PHONE_HASH_SALT:-docker-local-phone-hash-salt-min-24}
-      HUMAN_TOKEN_SECRET: ${DOCKER_HUMAN_TOKEN_SECRET:-docker-local-human-token-secret-24}
-      IP_HASH_SALT: ${DOCKER_IP_HASH_SALT:-docker-local-ip-hash-salt-min-24xx}
+      PHONE_HASH_SALT: ${DOCKER_PHONE_HASH_SALT:?Set a dedicated secret}
+      HUMAN_TOKEN_SECRET: ${DOCKER_HUMAN_TOKEN_SECRET:?Set a dedicated secret}
+      IP_HASH_SALT: ${DOCKER_IP_HASH_SALT:?Set a dedicated secret}
+      JANARK_SMS_LIMIT_24H: ${JANARK_SMS_LIMIT_24H:-0}
       EXPOSE_DEV_OTP: "0"
       ALLOW_OTP_WITHOUT_SMS: "0"
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
@@ -58,10 +75,24 @@ services:
       MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
     volumes:
       - janark_sqlite:/data
-      - janark_uploads:/app/apps/web/public/uploads
+      - janark_uploads:/var/lib/janark/uploads
     depends_on:
       mongo:
         condition: service_healthy
+
+networks:
+  database:
+    internal: true
+
+secrets:
+  mongo_root:
+    file: ${JANARK_DB_SECRET_DIR:?Set a private external database secret directory}/root-password
+  mongo_app:
+    file: ${JANARK_DB_SECRET_DIR:?Set a private external database secret directory}/app-password
+  mongo_ca:
+    file: ${JANARK_DB_SECRET_DIR:?Set a private external database secret directory}/ca.pem
+  mongo_server:
+    file: ${JANARK_DB_SECRET_DIR:?Set a private external database secret directory}/server.pem
 
 volumes:
   janark_mongo:

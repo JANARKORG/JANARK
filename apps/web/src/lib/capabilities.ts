@@ -32,10 +32,20 @@ export function resolveCapabilities(profile: unknown, disabled = ""): Flags {
 
 export function capabilities() {
   const profile = process.env.NODE_ENV === "development" ? manifest.development : manifest.production;
+  const features = resolveCapabilities(profile, process.env.JANARK_DISABLE_FEATURES);
+  const smsLimit = Number(process.env.JANARK_SMS_LIMIT_24H);
+  if (process.env.NODE_ENV === "production" && (!Number.isSafeInteger(smsLimit) || smsLimit < 1)) {
+    features.auth = false;
+  }
+  // Durable writes need a background consumer even after the last request ends.
+  if (process.env.NODE_ENV === "production" && process.env.JANARK_PROJECTION_WORKER !== "1") {
+    features.reports = features.reportChanges = features.petitions = false;
+    features.voting = features.proposals = features.reactions = false;
+  }
   return {
     schemaVersion: manifest.schemaVersion,
     policyVersion: manifest.policyVersion,
-    features: resolveCapabilities(profile, process.env.JANARK_DISABLE_FEATURES),
+    features,
   };
 }
 

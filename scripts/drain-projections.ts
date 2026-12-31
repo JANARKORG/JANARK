@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { assertProductionStores } from "../apps/web/src/lib/production-stores";
 import { prisma } from "../apps/web/src/lib/db";
 import { drain, requestRefresh } from "../apps/web/src/lib/outbox";
 import { projectCivic } from "../apps/web/src/lib/project-civic";
@@ -8,6 +9,7 @@ async function main() {
   if (!process.env.DATABASE_URL || !process.env.MONGODB_URI || process.env.NODE_ENV !== "production") {
     throw new Error("Use production mode with explicit durable stores");
   }
+  assertProductionStores();
   const args = process.argv.slice(2);
   if (args.length) {
     if (args.length !== 3 || args[0] !== "--refresh") throw new Error("Invalid arguments");

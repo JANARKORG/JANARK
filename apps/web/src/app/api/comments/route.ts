@@ -2,7 +2,7 @@ import { commentVisibilityReady } from "@/lib/comment-visibility";
 import { requireCapability, checkMediaFields } from "@/lib/capabilities";
 import { NextResponse } from "next/server";
 import { guardAnonymousWrite } from "@/lib/anti-bot";
-import { guardFail, liveJson } from "@/lib/http";
+import { commentFailure, guardFail, liveJson } from "@/lib/http";
 import {
   assertTargetExists,
   createEngageComment,
@@ -141,7 +141,6 @@ export async function POST(req: Request) {
       comments,
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Failed";
-    return NextResponse.json({ error: msg }, { status: 400 });
+    return commentFailure(e);
   }
 }

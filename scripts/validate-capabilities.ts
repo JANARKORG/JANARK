@@ -70,3 +70,51 @@ test("paused handlers deny before parsing bodies or touching providers", async (
   }
   assert.equal(attachments, 22);
 });
+
+test("production requires separate secrets, exact origins and a durable projection worker", async () => {
+  const original = process.env;
+  const { assertProductionSecurity } = await import("../apps/web/src/lib/security-env");
+  const { assertSameOrigin } = await import("../apps/web/src/lib/origin");
+  const site = "https://example.test";
+  try {
+    process.env = {
+      NODE_ENV: "production", NEXT_PUBLIC_SITE_URL: site,
+      PHONE_HASH_SALT: "synthetic-test-only-phone-secret",
+      IP_HASH_SALT: "synthetic-test-only-address-secret",
+      HUMAN_TOKEN_SECRET: "synthetic-test-only-human-secret",
+      MONGODB_URI: "mongodb://127.0.0.1:1/disabled",
+      MSG91_AUTH_KEY: "fixture", MSG91_TEMPLATE_ID: "fixture",
+    };
+    assert.doesNotThrow(assertProductionSecurity);
+    const production = process.env;
+    for (const change of [
+      { IP_HASH_SALT: production.PHONE_HASH_SALT }, { HUMAN_TOKEN_SECRET: "" },
+      { PHONE_HASH_SALT: "replace-with-long-random-secret" },
+      { NEXT_PUBLIC_SITE_URL: site + "/page" },
+      { NEXT_PUBLIC_SITE_URL: "http://example.test", ALLOW_HTTP_SITE_URL: "1" },
+    ]) {
+      process.env = { ...production, ...change };
+      assert.throws(assertProductionSecurity);
+    }
+    process.env = production;
+    const accepted = (headers: Record<string,string>) =>
+      assertSameOrigin(new Request(site, { method: "POST", headers })).ok;
+    assert.ok(accepted({ origin: site }));
+    assert.ok(accepted({ referer: site + "/page" }));
+    assert.ok(!accepted({ origin: "null", referer: site }));
+    assert.ok(!accepted({ origin: site, "sec-fetch-site": "cross-site" }));
+    assert.ok(!accepted({ origin: site + ":444" }));
+    assert.ok(!accepted({}));
+    const saved = manifest.production;
+    try {
+      manifest.production = { ...manifest.development };
+      assert.equal(capabilities().features.reports, false);
+      assert.equal(capabilities().features.voting, false);
+      assert.equal(capabilities().features.auth, false);
+      process.env.JANARK_SMS_LIMIT_24H = "20";
+      assert.equal(capabilities().features.auth, true);
+      process.env.JANARK_PROJECTION_WORKER = "1";
+      assert.equal(capabilities().features.reports, true);
+    } finally { manifest.production = saved; }
+  } finally { process.env = original; }
+});

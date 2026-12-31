@@ -33,6 +33,28 @@ test("private intake, reviewer access, thread holds and attachment delivery", as
     }
     const user = await login("a");
     const staff = await login("b");
+    const { POST: upload } = await import("../apps/web/src/app/api/upload/route");
+    const sharp = (await import("sharp")).default;
+    const image = await sharp({ create: { width: 4, height: 4, channels: 3, background: "blue" } })
+      .jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const send = (data: Buffer) => {
+      const body = new FormData();
+      body.set("file", new Blob([new Uint8Array(data)], { type: "image/jpeg" }), "fixture.jpg");
+      return upload(new Request(origin + "/api/upload", { method: "POST", headers: { origin, cookie: user }, body }));
+    };
+    process.env.JANARK_DISABLE_FEATURES = "telemetry";
+    const stored = await send(image);
+    assert.equal(stored.status, 200);
+    const name = (await stored.json()).url.split("/").pop();
+    assert.ok((await sharp(image).metadata()).exif);
+    assert.equal((await sharp(join(dir, name)).metadata()).exif, undefined);
+    assert.equal((await send(image.subarray(0, 32))).status, 400);
+    assert.equal((await send(Buffer.alloc(9 * 1024 * 1024))).status, 413);
+    const { createLocalStorageProvider } = await import("../apps/web/src/lib/object-storage/local");
+    await assert.rejects(createLocalStorageProvider().putObject({
+      key: name, body: image, contentType: "image/jpeg",
+    }), { code: "EEXIST" });
+    process.env.JANARK_DISABLE_FEATURES = "publicWrites,telemetry";
     const review = (cookie = "", query = "") => GET(new Request(origin + "/api/moderation/flags" + query,
       { headers: { cookie, "x-reviewer-id": "b" } }));
     const post = (targetId = "r1", detail = "sensitive") => POST(new Request(origin + "/api/flags", {

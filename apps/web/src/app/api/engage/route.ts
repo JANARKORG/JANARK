@@ -66,8 +66,8 @@ export async function GET(req: Request) {
 
     const counts = await getEngageCounts(targetType, targetId, voterKey);
     return liveJson({ ok: true, ...counts, targetType, targetId });
-  } catch (err) {
-    console.error("[engage GET]", err);
+  } catch {
+    console.error("[engage GET]");
     return NextResponse.json(
       { error: "Could not load engagement" },
       { status: 500 },

@@ -15,6 +15,12 @@ export async function POST(req: Request) {
   const { trackInteraction } = await import("@/lib/interactions");
   trackInteraction({ name: "auth.logout", req });
   const res = NextResponse.json({ ok: true });
-  await destroySession(res);
+  try {
+    await destroySession(res);
+  } catch {
+    // Retain the cookie so the same server session can be revoked on retry.
+    return NextResponse.json({ ok: false, error: "Sign out failed. Please retry." },
+      { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
   return res;
 }

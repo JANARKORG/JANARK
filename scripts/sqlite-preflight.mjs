@@ -26,6 +26,33 @@ function signature(db) {
   ])]);
 }
 
+// Check evidence without outputting names, signatures or petition text.
+function consentAudit(db) {
+  const fields = ["title","body","ask","target","targetDetail","category","locationLevel",
+    "village","town","city","block","district","state","country","mediaUrl","mediaType"];
+  const mismatch = fields.map(key =>
+    `json_extract(v.snapshot, '$.${key}') IS NOT p."${key}" OR json_type(v.snapshot, '$.${key}') IS NULL`).join(" OR ");
+  return db.prepare(`
+    WITH counts AS (
+      SELECT demandId, count(*) AS total, sum(revision = 0) AS unknown
+      FROM DemandSupport GROUP BY demandId
+    )
+    SELECT
+      count(*) FILTER (WHERE p.revision < 1 OR CASE WHEN json_valid(v.snapshot)
+        THEN (${mismatch}) ELSE 1 END) AS wordingMismatch,
+      count(*) FILTER (WHERE p.supportCount <> coalesce(c.total,0)
+        OR p.historicalSupportCount <> coalesce(c.unknown,0)) AS countMismatch,
+      (SELECT count(*) FROM PetitionVersion WHERE revision < 0
+        OR (revision = 0 AND snapshot IS NOT NULL)
+        OR (revision > 0 AND NOT coalesce(json_valid(snapshot),0))) AS invalidVersions,
+      (SELECT count(*) FROM DemandSupport s JOIN PublicDemand d ON d.id=s.demandId
+        WHERE s.revision <> 0 AND s.revision <> d.revision) AS misplacedConsent
+    FROM PublicDemand p
+    LEFT JOIN counts c ON c.demandId=p.id
+    LEFT JOIN PetitionVersion v ON v.demandId=p.id AND v.revision=p.revision
+  `).get();
+}
+
 export function inspectSnapshot(file) {
   const db = new DatabaseSync(file, { readOnly: true });
   const fixture = new DatabaseSync(":memory:");
@@ -87,8 +114,10 @@ export function inspectSnapshot(file) {
           ? "review-history" : "review-baseline";
       }
     }
+    const consent = status === "migration-managed-current" ? consentAudit(db) : null;
+    if (consent && Object.values(consent).some(n => n !== 0)) status = "review-consent";
     return {
-      status, matches, unfinished, checksumMismatch, unknownEntries,
+      status, consent, matches, unfinished, checksumMismatch, unknownEntries,
       missingRecordsAtMatch: physical < 0 ? null : history.slice(0, physical + 1).filter(n => !recorded.has(n)),
       differencesFromCurrent: {
         missingTables, changedTables, extraTableCount: existing.size,

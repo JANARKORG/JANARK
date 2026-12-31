@@ -28,7 +28,7 @@ For an unfinished auth migration followed by missing records, check the original
 | `review-drift` | Stop. Compare differences and prepare a separately reviewed forward repair |
 | `review-integrity` or any command error | Stop. Investigate the backup and foreign keys before making changes |
 
-A review result exits with status 2. Preflight checks structural metadata, ledger checksums, SQLite integrity and foreign keys. It does not prove historical data transformations, custom constraints or external references. Inspect custom SQL, triggers, foreign keys, linked Mongo IDs and any nonstandard tables manually. Never force an unmatched database through a migration by changing the ledger.
+A review result exits with status 2. On a current schema, `review-consent` means petition snapshots, support bindings or counters disagree. Use `--explain` for aggregate counts. Keep writes paused and investigate the preserved records without changing unknown historical wording. Preflight checks structural metadata, ledger checksums, SQLite integrity and foreign keys. It does not prove historical data transformations, custom constraints or external references. Inspect custom SQL, triggers, foreign keys, linked Mongo IDs and any nonstandard tables manually. Never force an unmatched database through a migration by changing the ledger.
 
 ## Rehearse the upgrade
 

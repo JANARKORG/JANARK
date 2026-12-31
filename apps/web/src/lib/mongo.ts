@@ -1,3 +1,4 @@
+import { mongoCredentials } from "./production-stores";
 import mongoose from "mongoose";
 import { isProductionRuntime } from "@/lib/security-env";
 
@@ -10,10 +11,9 @@ async function probeUri(uri: string, timeoutMs = 1500): Promise<boolean> {
   try {
     const { MongoClient } = await import("mongodb");
     const client = new MongoClient(uri, {
-      serverSelectionTimeoutMS: timeoutMs,
+      ...mongoCredentials(), serverSelectionTimeoutMS: timeoutMs,
     });
-    await client.connect();
-    await client.close();
+    try { await client.connect(); } finally { await client.close(); }
     return true;
   } catch {
     return false;
@@ -60,7 +60,7 @@ export async function connectMongo() {
     globalForMongo.mongoosePromise = (async () => {
       const uri = await resolveMongoUri();
       mongoose.set("strictQuery", true);
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
+      await mongoose.connect(uri, { ...mongoCredentials(), serverSelectionTimeoutMS: 3000 });
       return mongoose;
     })().catch((err) => {
       globalForMongo.mongoosePromise = undefined;

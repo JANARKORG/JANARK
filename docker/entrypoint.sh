@@ -1,19 +1,22 @@
 #!/bin/sh
 set -eu
+umask 077
+export UPLOAD_DIR="${UPLOAD_DIR:-/var/lib/janark/uploads}"
 
 # When started as root (default image user), fix volume ownership then drop to nextjs.
 # Host `docker cp` into /data often leaves files owned by the host UID → SQLITE_READONLY.
 if [ "$(id -u)" = "0" ]; then
-  mkdir -p /data /app/apps/web/public/uploads
-  chown -R nextjs:nodejs /data /app/apps/web/public/uploads
-  if [ -f /data/janark.db ]; then
-    chown nextjs:nodejs /data/janark.db
-    chmod 664 /data/janark.db
-  fi
+  mkdir -p /data /var/lib/janark/uploads
+  for file in /data/janark.db /data/janark.db-wal /data/janark.db-shm /data/janark.db-journal; do
+    if [ -L "$file" ]; then echo "[janark] refusing linked database file" >&2; exit 1; fi
+    if [ -f "$file" ]; then chmod 600 "$file"; fi
+  done
+  chown -R nextjs:nodejs /data /var/lib/janark/uploads
+  chmod 700 /data /var/lib/janark/uploads
   exec runuser -u nextjs -- "$0" "$@"
 fi
 
-mkdir -p /data /app/apps/web/public/uploads
+mkdir -p /data /var/lib/janark/uploads
 export DATABASE_URL="${DATABASE_URL:-file:/data/janark.db}"
 
 cd /app

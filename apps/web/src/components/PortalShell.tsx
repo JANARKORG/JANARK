@@ -186,7 +186,8 @@ export function PortalShell({ children }: { children: ReactNode }) {
   }
 
   function logout() {
-    void clearPhoneSession().then(() => {
+    void clearPhoneSession().then((confirmed) => {
+      if (!confirmed) return;
       refreshSession();
       setDrawerOpen(false);
       router.refresh();

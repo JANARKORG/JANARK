@@ -136,7 +136,8 @@ export function SettingsClient() {
   const router = useRouter();
 
   function logout() {
-    void clearPhoneSession().then(() => {
+    void clearPhoneSession().then((confirmed) => {
+      if (!confirmed) return;
       refreshSession();
       router.push(portalHref("/"));
     });

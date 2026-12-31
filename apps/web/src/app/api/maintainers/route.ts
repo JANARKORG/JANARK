@@ -104,8 +104,8 @@ export async function POST(req: Request) {
       props: { id: row.id },
     });
     return NextResponse.json({ ok: true, id: row.id });
-  } catch (e) {
-    console.error("maintainer apply failed", e);
+  } catch {
+    console.error("maintainer apply failed");
     return NextResponse.json({ error: form.errorGeneric }, { status: 500 });
   }
 }

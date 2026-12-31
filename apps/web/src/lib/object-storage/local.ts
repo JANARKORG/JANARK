@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import {
@@ -15,12 +15,19 @@ import {
 /** Absolute directory for local citizen media (Docker volume in compose). */
 export function localUploadsDir() {
   const fromEnv = process.env.UPLOAD_DIR?.trim();
+  if (process.env.NODE_ENV === "production") {
+    const publicDir = path.resolve("public");
+    if (!fromEnv || !path.isAbsolute(fromEnv) || path.resolve(fromEnv) === publicDir ||
+        path.resolve(fromEnv).startsWith(publicDir + path.sep)) {
+      throw new Error("Production requires a private absolute UPLOAD_DIR");
+    }
+  }
   if (fromEnv) return path.resolve(fromEnv);
   return path.join(process.cwd(), "public", "uploads");
 }
 
 /**
- * Current production behavior: write under public/uploads (or UPLOAD_DIR).
+ * Production uses a private directory, served only through the visibility check.
  */
 export function createLocalStorageProvider(): StorageProvider {
   return {
@@ -36,7 +43,7 @@ export function createLocalStorageProvider(): StorageProvider {
       if (!filePath.startsWith(dir + path.sep)) {
         throw new Error("Invalid upload path");
       }
-      await writeFile(filePath, input.body);
+      await writeFile(filePath, input.body, { flag: "wx", mode: 0o600 });
       return {
         key: input.key,
         publicUrl: uploadsPublicUrl(input.key),
@@ -52,16 +59,24 @@ export function createLocalStorageProvider(): StorageProvider {
       if (!filePath.startsWith(dir + path.sep) && filePath !== dir) {
         return null;
       }
-      if (!existsSync(filePath)) return null;
-      const size = statSync(filePath).size;
-      const stream = Readable.toWeb(
-        createReadStream(filePath),
-      ) as unknown as ReadableStream;
-      return {
-        stream,
-        contentType: contentTypeForKey(key),
-        contentLength: size,
-      };
+      const handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+        .catch(() => null);
+      if (!handle) return null;
+      try {
+        const info = await handle.stat();
+        if (!info.isFile()) {
+          await handle.close();
+          return null;
+        }
+        return {
+          stream: Readable.toWeb(handle.createReadStream()) as unknown as ReadableStream,
+          contentType: contentTypeForKey(key),
+          contentLength: info.size,
+        };
+      } catch (error) {
+        await handle.close();
+        throw error;
+      }
     },
 
     async deleteObject(key: string): Promise<boolean> {

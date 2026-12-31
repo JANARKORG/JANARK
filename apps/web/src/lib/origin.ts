@@ -82,37 +82,13 @@ export function assertSameOrigin(req: Request): { ok: true } | { ok: false; erro
     return { ok: false, error: "Server misconfigured (SITE_URL)" };
   }
 
-  if (origin) {
-    if (originsCompatible(site, origin)) return { ok: true };
-    // Docker/demo: SITE_URL is localhost but phones hit the machine LAN IP
-    try {
-      const siteUrl = new URL(site);
-      const o = new URL(origin);
-      if (
-        loopbackHost(siteUrl.hostname) &&
-        privateLanHost(o.hostname) &&
-        siteUrl.protocol === o.protocol &&
-        (siteUrl.port || defaultPort(siteUrl.protocol)) ===
-          (o.port || defaultPort(o.protocol))
-      ) {
-        return { ok: true };
-      }
-    } catch {
-      /* ignore */
-    }
-    return { ok: false, error: "Invalid request origin" };
-  }
-
-  if (referer) {
-    try {
-      const ref = new URL(referer);
-      const refOrigin = `${ref.protocol}//${ref.host}`;
-      if (originsCompatible(site, refOrigin)) return { ok: true };
-    } catch {
-      /* ignore */
-    }
-    return { ok: false, error: "Invalid request origin" };
-  }
-
-  return { ok: false, error: "Missing request origin" };
+  if (origin === null && !referer) return { ok: false, error: "Missing request origin" };
+  try {
+    const expected = new URL(site).origin;
+    const source = new URL(origin ?? referer!);
+    if (!source.username && !source.password && source.origin === expected &&
+        (origin === null || origin === expected) &&
+        req.headers.get("sec-fetch-site") !== "cross-site") return { ok: true };
+  } catch { /* Malformed request metadata is not an origin. */ }
+  return { ok: false, error: "Invalid request origin" };
 }

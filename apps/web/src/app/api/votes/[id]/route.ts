@@ -39,7 +39,13 @@ export async function POST(
   const paused = requireCapability("voting");
   if (paused) return paused;
   const { id } = await params;
-  const body = (await req.json()) as Record<string, unknown>;
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid ballot request" }, { status: 400 });
+  }
+  if (typeof body.definitionId !== "string" || !body.definitionId) {
+    return NextResponse.json({ error: "Reload the ballot before voting." }, { status: 428 });
+  }
   const gate = await guardAnonymousWrite({
     action: "proposal-vote",
     body,

@@ -15,6 +15,16 @@ test("one OTP claimant, session rollback, lockout, expiry and overlapping delive
   try { applyFixtureMigrations(sql); } finally { sql.close(); }
   const { prisma: db } = await import("../apps/web/src/lib/db");
   try {
+    const { assertRateLimit } = await import("../apps/web/src/lib/anti-bot");
+    const reserve = () => assertRateLimit("fixture-budget", 3, 60000);
+    for (const pass of [1, 2]) {
+      const attempts = await Promise.all(Array.from({ length: 12 }, reserve));
+      assert.equal(attempts.filter(r => r.ok).length, 3);
+      assert.equal(attempts.filter(r => !r.ok && r.status === 429).length, 9);
+      assert.equal((await db.rateLimitBucket.findFirstOrThrow()).count, 3);
+      if (pass === 1) await db.rateLimitBucket.updateMany({ data: { windowStart: new Date(0) } });
+    }
+    assert.equal((await assertRateLimit("disabled", 0, 60000)).ok, false);
     const { issueOtp, verifyOtp } = await import("../apps/web/src/lib/otp");
     const { hashPhone } = await import("../apps/web/src/lib/phone");
     const { SESSION_COOKIE, resolveSessionFromRequest } = await import("../apps/web/src/lib/session");
@@ -95,5 +105,25 @@ test("one OTP claimant, session rollback, lockout, expiry and overlapping delive
   } finally {
     await db.$disconnect();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("logout requires confirmed revocation and warns on lost responses", async () => {
+  const { clearPhoneSession } = await import("../apps/web/src/lib/client-id");
+  const original = globalThis.fetch;
+  const target = new EventTarget();
+  let warnings = 0;
+  Object.assign(globalThis, { window: Object.assign(target, { alert: () => warnings++ }) });
+  try {
+    globalThis.fetch = async () => Response.json({ ok: false }, { status: 503 });
+    assert.equal(await clearPhoneSession(), false);
+    globalThis.fetch = async () => { throw new Error("offline"); };
+    assert.equal(await clearPhoneSession(), false);
+    globalThis.fetch = async () => Response.json({ ok: true });
+    assert.equal(await clearPhoneSession(), true);
+    assert.equal(warnings, 2);
+  } finally {
+    globalThis.fetch = original;
+    Reflect.deleteProperty(globalThis, "window");
   }
 });

@@ -29,6 +29,8 @@ for(const [i,phone] of ['0000000003','0000000004'].entries()){
   db.prepare("INSERT INTO PhoneIdentity(id,phoneHash,anonId,phoneHint) VALUES (?,?,?,?)").run('fixture-'+i,createHash('sha256').update(salt+':91'+phone).digest('hex'),'jn-fixture'+i,phone.slice(-2));
 }
 db.exec("INSERT INTO CivicPlace(id,source,sourceId,name,level) VALUES ('test-city','synthetic','city','Test City','city'),('test-ward','synthetic','ward','Test Ward','ward')");
+const network=process.argv.includes('--network');
+const users=network?(await import('./seed-network.mjs')).networkIdentities(db,salt):null;
 db.close();
 setInterval(()=>{
   const local=new DatabaseSync(file);
@@ -58,7 +60,7 @@ if(process.platform==='darwin'&&process.arch==='arm64'&&existsSync(cached)) proc
 process.env.MONGOMS_RUNTIME_DOWNLOAD='false';
 const {MongoMemoryServer}=await import('mongodb-memory-server');
 const mongo=process.env.JANARK_TEST_MONGO_OFFLINE==='1'?null:await MongoMemoryServer.create({instance:{ip:'127.0.0.1',dbName:'isolated'}});
-const seed=process.argv.includes('--seed');
+const seed=network||process.argv.includes('--seed');
 const marker=randomBytes(20).toString('hex');
 if(seed) writeFileSync(join(workspace,'apps/web/public',marker+'.txt'),marker);
 const child=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','-H','localhost','-p',String(port)],{
@@ -80,7 +82,12 @@ if(seed){
   try {
     if(!mongo) throw Error('Seed mode requires the disposable MongoDB server');
     const {seedPreview}=await import('./seed-preview.mjs');
-    await seedPreview(port,marker,child);
+    if(network){
+      await (await import('./seed-network.mjs')).seedNetwork(port,marker,child,users);
+      const cleanup=new DatabaseSync(file);
+      cleanup.exec("DELETE FROM AuthSession WHERE id GLOB 'fixture-*'");
+      cleanup.close();
+    }else await seedPreview(port,marker,child);
   } catch(error) {
     console.error('Preview seed failed',error);
     process.exitCode=1;

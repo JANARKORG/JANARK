@@ -55,12 +55,10 @@ export async function destroySession(res: NextResponse): Promise<void> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) {
-    await prisma.authSession
-      .updateMany({
-        where: { tokenHash: hashToken(token), revokedAt: null },
-        data: { revokedAt: new Date() },
-      })
-      .catch(() => null);
+    await prisma.authSession.updateMany({
+      where: { tokenHash: hashToken(token), revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
   }
   res.cookies.set(SESSION_COOKIE, "", {
     ...sessionCookieOptions(0),

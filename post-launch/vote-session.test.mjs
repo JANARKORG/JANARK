@@ -37,7 +37,7 @@ test("a signed ballot cannot follow a user across account switch or logout", asy
   });
   const id = created.proposal?.id || created.id;
   assert.ok(id);
-  const payload = {choice:"Yes", requestId:randomUUID()};
+  const payload = {choice:"Yes", requestId:randomUUID(), definitionId:created.proposal.ballot.definitionId};
   assert.equal((await post("votes/"+id,payload)).replayed,false);
   assert.equal((await post("votes/"+id,payload)).replayed,true);
   const page = await context.newPage();

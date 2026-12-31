@@ -86,15 +86,17 @@ export async function clearPhoneSession() {
   try { localStorage.removeItem(PHONE_SESSION); } catch { /* Still revoke the cookie. */ }
   window.dispatchEvent(new Event(sessionEnded));
   try {
-    await fetch("/api/auth/logout", {
+    const response = await fetch("/api/auth/logout", {
+      signal: AbortSignal.timeout(10000),
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-  } catch {
-    /* ignore */
-  }
+    if (response.ok && (await response.json()).ok === true) return true;
+  } catch { /* A lost response cannot confirm revocation. */ }
+  window.alert("Sign out could not be confirmed. Your session may still be active. Reload and try again before leaving this device.");
+  return false;
 }
 
 export function requirePhoneVoterKey(): string | null {

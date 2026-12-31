@@ -59,7 +59,8 @@ export function SiteHeader() {
   }
 
   function logout() {
-    void clearPhoneSession().then(() => {
+    void clearPhoneSession().then((confirmed) => {
+      if (!confirmed) return;
       refreshSession();
       setMenuOpen(false);
       router.refresh();

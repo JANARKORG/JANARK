@@ -42,14 +42,24 @@
     "validate:telemetry": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx scripts/validate-telemetry.ts",
     "validate:native": "npx tsx scripts/validate-native.ts",
     "validate": "npm run typecheck && npm run validate:migrations && npm run validate:capabilities && npm run validate:auth && npm run validate:moderation && npm run validate:feed && npm run validate:containment && npm run validate:smoke && npm run validate:features && npm run validate:telemetry && npm run validate:mobile && npm run validate:native",
-    "postinstall": "prisma generate --schema=prisma/schema.prisma"
+    "postinstall": "prisma generate --schema=prisma/schema.prisma",
+    "validate:startup": "node scripts/validate-production-start.mjs",
+    "validate:stores": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx scripts/validate-store-security.ts"
   },
   "prisma": {
     "seed": "npx tsx --tsconfig apps/web/tsconfig.json prisma/seed.ts"
   },
   "devDependencies": {
-    "prisma": "^7.9.0",
     "tsx": "^4.23.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "mongodb-memory-server": "11.6.0"
+  },
+  "dependencies": {
+    "prisma": "7.10.1"
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "mysql2": "3.27.0",
+    "mongodb": "7.10.1"
   }
 }

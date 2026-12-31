@@ -10,7 +10,7 @@ RUN apt-get update \
 
 COPY package.json package-lock.json ./
 COPY apps/web/package.json ./apps/web/package.json
-RUN npm ci --ignore-scripts
+RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
@@ -29,7 +29,7 @@ ENV DATABASE_URL="file:./prisma/dev.db"
 RUN npm rebuild better-sqlite3 \
   && npx prisma generate --schema=prisma/schema.prisma \
   && npm run build -w @janark/web \
-  && npm prune --omit=dev
+  && npm prune --omit=dev --ignore-scripts --no-audit
 
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
@@ -40,7 +40,7 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && apt-get install -y --no-install-recommends openssl ca-certificates util-linux \
   && rm -rf /var/lib/apt/lists/* \
   && addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
@@ -56,18 +56,18 @@ COPY --from=builder /app/apps/web/src/generated ./apps/web/src/generated
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 
-# prisma is a devDependency; ensure CLI exists after prune for read-only schema comparison
-RUN npm install prisma@7.9.0 --omit=dev --no-save \
-  && rm -rf /root/.npm
+# The runtime migration CLI is pinned by the root production lockfile.
+RUN test -x /app/node_modules/.bin/prisma
 
 COPY scripts/sqlite-preflight.mjs ./scripts/sqlite-preflight.mjs
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
-  && mkdir -p /data /app/apps/web/public/uploads \
-  && chown -R nextjs:nodejs /app /data
+  && mkdir -p /data /var/lib/janark/uploads \
+  && mkdir -p /app/apps/web/.next/cache \
+  && chown -R nextjs:nodejs /app/apps/web/.next/cache /data /var/lib/janark/uploads
 
 # Entrypoint starts as root to chown named volumes, then drops to nextjs via runuser.
 USER root
 EXPOSE 3000
-VOLUME ["/data", "/app/apps/web/public/uploads"]
+VOLUME ["/data", "/var/lib/janark/uploads"]
 ENTRYPOINT ["/entrypoint.sh"]

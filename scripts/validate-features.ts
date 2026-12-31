@@ -273,10 +273,11 @@ async function main() {
   }
 
   if (proposalId) {
+    const ballot = await req(`/api/votes/${proposalId}`, { cookieJar: jar });
     const r = await req(`/api/votes/${proposalId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requestId: crypto.randomUUID(), choice: "Yes", website: "" }),
+      body: JSON.stringify({ definitionId: ballot.json?.ballot?.definitionId, requestId: crypto.randomUUID(), choice: "Yes", website: "" }),
       cookieJar: jar,
     });
     record("Cast ballot", r.status < 400 && r.json?.ok === true && !r.json?.vote && !r.json?.voterKey, `HTTP ${r.status} ${r.json?.error ?? "ok"}`);

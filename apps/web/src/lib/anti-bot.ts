@@ -1,3 +1,4 @@
+import { Prisma } from "@/generated/prisma/client";
 import {
   createHash,
   createHmac,
@@ -109,16 +110,22 @@ export async function verifyTurnstile(
   form.set("response", token);
   if (ip) form.set("remoteip", ip);
 
-  const res = await fetch(
-    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-    { method: "POST", body: form },
-  );
-  const data = (await res.json()) as { success?: boolean };
-  return !!data.success;
+  try {
+    const res = await fetch(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+      { method: "POST", body: form, redirect: "error", signal: AbortSignal.timeout(8000) },
+    );
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true && (process.env.NODE_ENV !== "production" ||
+      data.hostname === new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "").hostname);
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Rate limit by anonymous bucket key (hashed). Sliding fixed window in SQLite.
+ * Rate limit by anonymous bucket key (hashed). Fixed window in SQLite.
  * Returns remaining OK, or fail with 429.
  */
 export async function assertRateLimit(
@@ -131,29 +138,26 @@ export async function assertRateLimit(
     .digest("hex")
     .slice(0, 40);
   const now = new Date();
-  const existing = await prisma.rateLimitBucket.findUnique({ where: { id } });
-
-  if (!existing || now.getTime() - existing.windowStart.getTime() > windowMs) {
-    await prisma.rateLimitBucket.upsert({
-      where: { id },
-      create: { id, count: 1, windowStart: now },
-      update: { count: 1, windowStart: now },
-    });
-    return { ok: true };
+  // One conditional SQLite statement reserves a slot even under concurrent requests.
+  // Older SQLite adapters stored epoch milliseconds, newer ones use ISO strings.
+  if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(windowMs) || windowMs < 1) {
+    return { ok: false, status: 503, error: "Rate limit unavailable" };
   }
-
-  if (existing.count >= limit) {
-    return {
-      ok: false,
-      status: 429,
-      error: "Too many attempts — slow down and try again later",
-    };
-  }
-
-  await prisma.rateLimitBucket.update({
-    where: { id },
-    data: { count: { increment: 1 } },
-  });
+  const cutoff = now.getTime() - windowMs;
+  const timestamp = now.toISOString();
+  const expired = Prisma.sql`(CASE WHEN typeof(windowStart) = 'integer'
+    THEN windowStart <= ${cutoff}
+    ELSE julianday(windowStart) <= julianday(${new Date(cutoff).toISOString()}) END)`;
+  const updated = await prisma.$executeRaw`
+    INSERT INTO RateLimitBucket (id, count, windowStart, updatedAt)
+      VALUES (${id}, 1, ${timestamp}, ${timestamp})
+    ON CONFLICT(id) DO UPDATE SET
+      count = CASE WHEN ${expired} THEN 1 ELSE count + 1 END,
+      windowStart = CASE WHEN ${expired} THEN excluded.windowStart ELSE windowStart END,
+      updatedAt = excluded.updatedAt
+    WHERE count < ${limit} OR ${expired}
+  `;
+  if (!updated) return { ok: false, status: 429, error: "Too many attempts — slow down and try again later" };
   return { ok: true };
 }
 

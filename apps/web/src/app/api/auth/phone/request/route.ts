@@ -74,6 +74,12 @@ export async function POST(req: Request) {
     );
   }
 
+  if (process.env.NODE_ENV === "production") {
+    const budget = Number(process.env.JANARK_SMS_LIMIT_24H);
+    const reserved = await assertRateLimit("otp:provider:24h", budget, 86_400_000);
+    if (!reserved.ok) return guardFail(reserved);
+  }
+
   const code = generateOtp();
   const sent = await issueOtp(prisma, phoneHash, code, () => sendOtpSms(normalized, code))
     .catch(() => false);

@@ -54,12 +54,13 @@ export async function castBallot(
   const digest = fingerprint(voterKey, [proposalId, choice]);
   return db.$transaction(async (tx) => {
     const prior = await tx.writeReceipt.findUnique({ where: { actor_operation_requestId: key } });
-    if (prior) return prior.fingerprint === digest ? "existing" : "conflict";
+
     if (!await definitionsAvailable(tx)) return "review";
     const definition = await tx.ballotDefinition.findUnique({ where: { proposalId } });
+    if (definition && definitionId !== proposalId + ":" + definition.policyVersion) return "invalid";
+    if (prior) return prior.fingerprint === digest ? "existing" : "conflict";
     const state = ballotState(definition);
     if (state !== "open") return state;
-    if (definitionId !== undefined && definitionId !== proposalId + ":" + definition?.policyVersion) return "invalid";
     const proposal = await tx.proposal.findUnique({
       where: { id: proposalId }, select: { voteType: true, options: true },
     });

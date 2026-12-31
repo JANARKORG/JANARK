@@ -86,13 +86,13 @@ export function middleware(req: NextRequest) {
     assertProductionSecurity();
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);
-    return new NextResponse("Server misconfigured", { status: 503 });
+    return withSecurityHeaders(new NextResponse("Server misconfigured", { status: 503 }));
   }
 
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
   const httpsSite = siteUrl.startsWith("https://");
   // Behind TLS-terminating proxies: honor x-forwarded-proto and bounce to HTTPS
-  if (httpsSite && process.env.ALLOW_HTTP_SITE_URL !== "1") {
+  if (httpsSite) {
     const proto =
       req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
       req.nextUrl.protocol.replace(":", "");
@@ -155,7 +155,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/uploads/:path*", "/api/uploads/:path*", "/unreleased/uploads/:path*",
+    "/api/:path*", "/unreleased/api/:path*", "/uploads/:path*", "/api/uploads/:path*", "/unreleased/uploads/:path*",
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

@@ -103,3 +103,9 @@ Run the existing OTP integration tests on a separate **fresh unseeded launch** a
 Start a fresh disposable instance with `PARTICIPATION_PORT=3320 node post-launch/dev.mjs --seed`. Use the preview's existing local phone verification flow and synthetic accounts. Open /unreleased/messages or /unreleased/notifications. Type @, # or ./notice/bus in the composer. Restart the disposable launcher after schema changes. Do not point the launcher at an existing database.
 
 See [architecture, tests and limitations](../docs/communication-review.md) and [OpenAPI export](communication/openapi.mjs).
+
+### Populated local network
+
+From the repository root run `PARTICIPATION_PORT=3320 node post-launch/dev.mjs --network`. Wait for `Network: ready`, then run `PARTICIPATION_PORT=3320 node post-launch/verify-network.mjs` in another terminal before manually changing data. Open http://localhost:3320/unreleased. Use 0000000100 through 0000000146 with the development OTP for the 47 demo profiles. Three existing preview identities complete the network.
+
+Each run creates a fresh disposable network with four distinct post types per author, 25 posts per type, random follows, ten communities, twenty linked events, registrations, votes, signatures, comments, replies and message requests. Setup sessions expire after 15 minutes and are removed when population completes. Stopping the launcher discards the preview. Restarting randomizes the data. Use the default local MongoDB preview for discussions.
