@@ -1,5 +1,6 @@
 "use client";
 
+import {useAuth} from "./AuthModal";
 import { sessionVerified } from "@/lib/draft-storage";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -23,7 +24,9 @@ type Props = {
  * Auth cookie is httpOnly; browser only keeps public anon hint fields.
  */
 export function PhoneAuth({ onVerified }: Props) {
+  const {sandbox}=useAuth();
   const [session, setSession] = useState<PhoneSession | null>(null);
+  const [returning,setReturning]=useState(false);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"idle" | "otp">("idle");
@@ -52,12 +55,16 @@ export function PhoneAuth({ onVerified }: Props) {
         setError("Complete the human verification challenge");
         return;
       }
-      const res = await fetch("/api/auth/phone/request", {
+      if(sandbox && !/^(?:91)?[6-9]\d{9}$/.test(phone.replace(/[ +()-]/g,""))){
+        setError("Enter a valid Indian mobile number.");return;
+      }
+      if(sandbox && returning){setStep("otp");return}
+      const res = await fetch(sandbox?"/api/auth/sandbox":"/api/auth/phone/request", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone,
+          ...(sandbox?{step:"request"}:{phone}),
           website: hp,
           ...(turnstileToken ? { turnstileToken } : {}),
         }),
@@ -74,7 +81,7 @@ export function PhoneAuth({ onVerified }: Props) {
         setError(
           res.ok
             ? "Network error"
-            : "Server error — check Docker env (PHONE_HASH_SALT) and logs",
+            : "Phone sign-in is temporarily unavailable. Please try again later.",
         );
         return;
       }
@@ -101,12 +108,12 @@ export function PhoneAuth({ onVerified }: Props) {
         setError("Complete the human verification challenge");
         return;
       }
-      const res = await fetch("/api/auth/phone/verify", {
+      const res = await fetch(sandbox?"/api/auth/sandbox":"/api/auth/phone/verify", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone,
+          ...(sandbox?{step:returning?"login":"verify"}:{phone}),
           code,
           website: hp,
           ...(turnstileToken ? { turnstileToken } : {}),
@@ -160,11 +167,16 @@ export function PhoneAuth({ onVerified }: Props) {
   return (
     <div className="space-y-3">
       <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-        Phone OTP
+        {sandbox?"Temporary access":"Phone OTP"}
       </p>
       <p className="mt-1 text-sm text-muted">
-        Enter your mobile for a one-time code.
+        {sandbox?"Your number stays in this browser. No SMS is sent. Your saved access code is the only way back into your temporary profile. Create a new profile on or after 26 January 2027.":"Enter your mobile for a one-time code."}
       </p>
+      {sandbox && step==="idle" && <div className="flex gap-2">
+        {[false,true].map(existing=><button type="button" key={String(existing)} disabled={busy}
+          aria-pressed={returning===existing} className="rounded-lg border border-line px-3 py-3 text-sm aria-pressed:bg-navy aria-pressed:text-white"
+          onClick={()=>{setReturning(existing);setError(null)}}>{existing?"Use saved code":"New profile"}</button>)}
+      </div>}
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}
 
       <input
@@ -197,23 +209,31 @@ export function PhoneAuth({ onVerified }: Props) {
             disabled={busy}
             className="w-full bg-chrome px-4 py-3 text-sm text-on-chrome disabled:opacity-60 sm:w-auto sm:py-2"
           >
-            {busy ? "Sending…" : "Send OTP"}
+            {busy ? "Preparing…" : sandbox?"Continue":"Send OTP"}
           </button>
         </form>
       ) : (
         <form onSubmit={verifyOtp} className="mt-3 space-y-2">
-          <p className="text-xs text-muted">OTP sent to number ending {hint}</p>
-          {devCode && (
-            <p className="text-xs text-link">
-              Dev OTP: <strong>{devCode}</strong>
-            </p>
-          )}
+          {sandbox ? returning ? <p>Enter the access code you saved when you created your profile.</p> :
+            <div className="space-y-3 rounded-lg bg-cream p-4">
+              <strong>Save your private profile access code now</strong>
+              <code className="block select-all break-all text-base font-bold">{devCode}</code>
+              <p>Save it in a password manager. Anyone with this code can access your profile. We cannot show it again or recover it.</p>
+              <label className="flex items-center gap-2"><input type="checkbox" required/>I’ve saved my code.</label>
+              <p>Paste it below within 10 minutes to finish setup.</p>
+            </div> : <>
+              <p className="text-xs text-muted">OTP sent to number ending {hint}</p>
+              {devCode && <p className="text-xs text-link">Dev OTP <strong>{devCode}</strong></p>}
+            </>}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <input
               required
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="6-digit OTP"
+              type={sandbox?"password":"text"}
+              autoComplete={sandbox?(returning?"current-password":"new-password"):"one-time-code"}
+              inputMode={sandbox?"text":"numeric"}
+              maxLength={sandbox?48:6}
+              aria-label={sandbox?"Profile access code":"6-digit OTP"}
+              placeholder={sandbox?"Paste saved code":"6-digit OTP"}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               className="w-full border border-line bg-white px-3 py-3 text-base outline-none focus:border-amber sm:w-36 sm:py-2 sm:text-sm"
@@ -223,14 +243,14 @@ export function PhoneAuth({ onVerified }: Props) {
               disabled={busy}
               className="w-full bg-amber px-4 py-3 text-sm font-semibold text-on-amber disabled:opacity-60 sm:w-auto sm:py-2"
             >
-              {busy ? "Verifying…" : "Log in"}
+              {busy ? "Verifying…" : sandbox&&!returning?"Create temporary profile":"Log in"}
             </button>
             <button
               type="button"
               className="py-2 text-xs text-muted underline"
-              onClick={() => setStep("idle")}
+              disabled={busy} onClick={() => {setStep("idle");setDevCode(null);setCode("");setError(null)}}
             >
-              Change number
+              {sandbox?"Back":"Change number"}
             </button>
           </div>
         </form>

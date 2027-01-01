@@ -1,5 +1,6 @@
 "use client";
 
+import { PostTypePicker } from "./PostTypePicker";
 import Link from "next/link";
 import {
   useEffect,
@@ -15,9 +16,11 @@ export type CreateInsightItem = {
   value: string;
 };
 
-type Props = {
+export type Props = {
   /** Intent question — the only primary headline */
   intent: string;
+  mediaKind?: "Share" | "Meme";
+  uploading?: boolean;
   /** Optional quiet supporting line */
   support?: string;
   backHref?: string;
@@ -47,6 +50,7 @@ type Props = {
 export function CivicCreateShell({
   intent,
   support,
+  mediaKind, uploading,
   backHref,
   backLabel = "Back",
   error,
@@ -113,6 +117,7 @@ export function CivicCreateShell({
           </p>
         ) : null}
 
+        {mediaKind && <PostTypePicker current={mediaKind} busy={publishing || !!uploading} draftNote={draftNote} />}
         {error ? (
           <p className="mt-6 text-sm text-danger" role="alert">
             {error}

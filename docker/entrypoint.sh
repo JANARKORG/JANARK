@@ -28,6 +28,10 @@ if [ ! -s "${DATABASE_URL#file:}" ]; then
   echo "[janark] provision the SQLite database before starting" >&2
   exit 1
 fi
+if [ "${NEXT_PUBLIC_JANARK_TRIAL_MODULES:-0}" = 1 ]; then
+  # Compare against the complete core and extension migrations, including triggers.
+  node scripts/sandbox-modules.mjs
+else
 if ! ./node_modules/.bin/prisma migrate diff --from-config-datasource --to-schema=prisma/schema.prisma --exit-code; then
   echo "[janark] schema check failed. Review the database before deploying." >&2
   exit 1
@@ -37,6 +41,8 @@ fi
 if [ "$(node scripts/sqlite-preflight.mjs "${DATABASE_URL#file:}")" != "migration-managed-current" ]; then
   echo "[janark] database preflight failed. Check migration history and consent triggers." >&2
   exit 1
+fi
+
 fi
 
 echo "[janark] starting Next.js (@janark/web) on :${PORT:-3000}"

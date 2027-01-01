@@ -1,0 +1,24 @@
+# Overlay for a dedicated host with direct public DNS and ports 80/443 free.
+services:
+  app:
+    build:
+      args:
+        NEXT_PUBLIC_SITE_URL: https://janark.org
+    environment:
+      NEXT_PUBLIC_SITE_URL: https://janark.org
+      ALLOW_HTTP_SITE_URL: "0"
+    restart: unless-stopped
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+      - edge_config:/config
+volumes:
+  edge_data:
+  edge_config:

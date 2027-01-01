@@ -43,7 +43,7 @@ test("paused handlers deny before parsing bodies or touching providers", async (
       else guarded++;
     }
   }
-  assert.equal(guarded, 39);
+  assert.equal(guarded, 40);
   assert.deepEqual(participation,new Set(["events","communities"].flatMap(name=>
     ["POST","PUT","DELETE"].map(method=>method+" "+name+"/[[...path]]/route.ts"))));
   const { GET } = await import("../apps/web/src/app/api/capabilities/route");
@@ -87,6 +87,16 @@ test("production requires separate secrets, exact origins and a durable projecti
     };
     assert.doesNotThrow(assertProductionSecurity);
     const production = process.env;
+    const preview = { ...production, MSG91_AUTH_KEY: "", JANARK_READ_ONLY_PREVIEW: "1",
+      JANARK_SMS_LIMIT_24H: "0", JANARK_PROJECTION_WORKER: "0" };
+    process.env = preview;
+    assert.doesNotThrow(assertProductionSecurity);
+    for (const change of [{ JANARK_READ_ONLY_PREVIEW: "0" }, { JANARK_SMS_LIMIT_24H: "1" },
+      { JANARK_PROJECTION_WORKER: "1" }, { MSG91_AUTH_KEY: "fixture" }, { MONGODB_URI: "" }]) {
+      process.env = { ...preview, ...change };
+      assert.throws(assertProductionSecurity);
+    }
+    process.env = production;
     for (const change of [
       { IP_HASH_SALT: production.PHONE_HASH_SALT }, { HUMAN_TOKEN_SECRET: "" },
       { PHONE_HASH_SALT: "replace-with-long-random-secret" },

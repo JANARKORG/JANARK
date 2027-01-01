@@ -27,6 +27,7 @@ export const fetchCache = "force-no-store";
  * Only a hash of the number is retained. Rate-limited against bots.
  */
 export async function POST(req: Request) {
+  if(process.env.JANARK_PUBLIC_SANDBOX)return new Response(null,{status:404});
   const paused = requireCapability("auth");
   if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;

@@ -1,13 +1,13 @@
 "use client";
+import {HashtagInput} from "./HashtagInput";
+import { CivicPostComposer } from "@/components/CivicPostComposer";
 
 import { Editor } from "@/components/communication/Editor";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
-  CivicCreateShell,
-  CreateMore,
+
   CreateSpacer,
   createBodyClass,
   createQuietInputClass,
@@ -32,6 +32,8 @@ type DraftState = {
   summary: string;
   whyItMatters: string;
   category: string;
+  scope?:string;
+  solution?:string;
   locationLabel: string;
   locationManual: boolean;
   mediaUrl: string;
@@ -62,32 +64,28 @@ export function CreateIssueComposer() {
 function DraftComposer() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
-  const { draft, setDraft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =
+  const { draft, setDraft, patch, draftNote, saveDraftNow, clearDraft } =
     useCreateDraft(DRAFT_KEY, EMPTY_DRAFT);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [moreCats, setMoreCats] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const applied = useRef({ category: "", topics: "", location: "" });
 
-  useEffect(() => {
-    if (!hydrated) return;
-    const t = window.setTimeout(() => titleRef.current?.focus(), 50);
-    return () => window.clearTimeout(t);
-  }, [hydrated]);
 
-  useEffect(() => {
-    if (!hydrated || draft.locationManual || draft.locationLabel) return;
-    if (!navigator.geolocation) return;
+
+  function locate(){
+    if(locating || !navigator.geolocation){window.alert("Enter the area manually.");return}
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
           const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&zoom=12`,
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude.toFixed(2)}&lon=${pos.coords.longitude.toFixed(2)}&zoom=12`,
             { headers: { Accept: "application/json" } },
           );
           if (!res.ok) throw new Error("geo");
@@ -100,15 +98,15 @@ function DraftComposer() {
             .join(", ");
           if (label) patch({ locationLabel: label });
         } catch {
-          /* ignore */
+          window.alert("Could not look up the area. Enter it manually.");
         } finally {
           setLocating(false);
         }
       },
-      () => setLocating(false),
+      ()=>{setLocating(false);window.alert("Location unavailable. Enter the area manually.")},
       { timeout: 8000, maximumAge: 600_000 },
     );
-  }, [hydrated, draft.locationManual, draft.locationLabel, patch]);
+  }
 
   useEffect(() => {
     const text = `${draft.title}\n${draft.summary}`;
@@ -168,6 +166,8 @@ function DraftComposer() {
       draft.category ||
       hints.category;
     if (cat) items.push({ label: "Category", value: cat });
+    items.push({label:"Scope",value:draft.scope||"Local"});
+    if(draft.solution)items.push({label:"Proposed solution",value:draft.solution});
     if (draft.locationLabel)
       items.push({ label: "Location", value: draft.locationLabel });
     if (draft.hashtags.length)
@@ -218,9 +218,9 @@ function DraftComposer() {
         body: JSON.stringify({
           title,
           category: draft.category || hints.category || "Infrastructure",
-          summary,
+          summary: draft.solution?.trim()?summary+"\n\nProposed solution · "+draft.solution.trim():summary,
           whyItMatters: draft.whyItMatters.trim() || summary,
-          currentSituation: draft.locationLabel
+          currentSituation: draft.scope && draft.scope!=="Local" ? [draft.scope,draft.locationLabel].filter(Boolean).join(" · ") : draft.locationLabel
             ? `Near ${draft.locationLabel}`
             : "Citizen-raised issue.",
           pros: [],
@@ -233,6 +233,7 @@ function DraftComposer() {
         }),
       });
       const data = await res.json();
+      if(res.ok && !data?.issue?.slug){setError("Publication could not be confirmed. Check your profile before retrying.");return}
       if (!res.ok) {
         setError(data.error ?? "Could not publish");
         return;
@@ -247,7 +248,7 @@ function DraftComposer() {
   }
 
   return (
-    <CivicCreateShell
+    <CivicPostComposer data={{uploading,type:"Issue",title:draft.title,body:draft.summary,hashtags:draft.hashtags,mediaUrl:draft.mediaUrl,update:text=>patch({summary:text}),discard:()=>{clearDraft();window.location.reload()}}}
       intent="What's the issue?"
       support="A broader civic problem — lasting, community-driven. For something happening right now, file a Report."
       backHref={portalHref("/issues")}
@@ -257,9 +258,7 @@ function DraftComposer() {
       preview={
         <>
           <p className="font-display text-xl text-navy">{draft.title.trim()}</p>
-          {draft.summary.trim() ? (
-            <p className="mt-3 text-sm text-navy/70">{draft.summary.trim()}</p>
-          ) : null}
+
         </>
       }
       hasPreviewContent={draft.title.trim().length > 3}
@@ -273,14 +272,8 @@ function DraftComposer() {
       publishing={saving}
       canPublish={acceptedTerms && Boolean(draft.title.trim())}
     >
-      <p className="mb-6 text-sm text-muted">
-        Prefer something local and urgent?{" "}
-        <Link href={portalHref("/reports/new")} className="text-link hover:underline">
-          File a report
-        </Link>
-      </p>
-
-      <textarea
+      <label htmlFor="post-title">Title * · {draft.title.length} characters</label>
+      <textarea id="post-title"
         ref={titleRef}
         required
         rows={2}
@@ -292,7 +285,8 @@ function DraftComposer() {
 
       <CreateSpacer size="sm" />
 
-      <Editor
+      <label htmlFor="post-body">Description · {draft.summary.length} characters</label>
+      <Editor composer id="post-body"
         rows={3}
         value={draft.summary}
         onChange={(e) => patch({ summary: e.target.value })}
@@ -312,7 +306,7 @@ function DraftComposer() {
           Photo
         </button>
       ) : (
-        <MediaAttach
+        <MediaAttach onUploading={setUploading}
           value={draft.mediaUrl}
           onChange={(url) => {
             patch({ mediaUrl: url });
@@ -325,19 +319,13 @@ function DraftComposer() {
 
       <CreateSpacer />
 
-      <CreateMore
-        summary={`More · ${
-          PRIMARY_CATEGORIES.find((c) => c.id === draft.category)?.label ||
-          draft.category ||
-          "Category"
-        } · ${draft.locationLabel || (locating ? "Locating…" : "Location")}`}
-      >
+      <div className="mt-5 space-y-5">
         <div>
           <p className="text-sm text-navy">Category</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {cats.map((c) => (
               <button
-                key={c.id + c.label}
+                key={c.id + c.label} aria-pressed={draft.category===c.id}
                 type="button"
                 onClick={() =>
                   patch({
@@ -366,40 +354,31 @@ function DraftComposer() {
           </div>
         </div>
 
-        <label className="block">
+        <label>Geographic scope
+          <select disabled={locating} value={draft.scope||"Local"} onChange={e=>patch({scope:e.target.value,locationLabel:"",locationManual:true})}>
+            {["Local","City","District","State","National"].map(x=><option key={x}>{x}</option>)}
+          </select>
+        </label>
+        {draft.scope!=="National" && <div><label className="block">
           <span className="inline-flex items-center gap-1.5 text-sm text-navy">
             <IconMapPin className="h-3.5 w-3.5 text-muted" />
             Location
           </span>
           <input
-            value={draft.locationLabel}
+            disabled={locating} value={draft.locationLabel}
             onChange={(e) =>
               patch({ locationLabel: e.target.value, locationManual: true })
             }
             placeholder="Neighbourhood, city…"
             className={createQuietInputClass}
           />
+        </label><p className="text-xs text-muted"><button type="button" className="py-3 font-semibold text-link" disabled={locating} onClick={locate}>{locating?"Finding area…":"Use device location"}</button> · Sends rounded coordinates to OpenStreetMap to suggest an area.</p></div>}
+        <label>Proposed solution (optional)
+          <textarea rows={2} value={draft.solution||""} onChange={e=>patch({solution:e.target.value})}/>
         </label>
 
-        <label className="block">
-          <span className="text-sm text-navy">Topics</span>
-          <input
-            value={draft.hashtags.map((t) => `#${t}`).join(" ")}
-            onChange={(e) =>
-              patch({
-                topicsTouched: true,
-                hashtags: e.target.value
-                  .split(/[\s,]+/)
-                  .map((t) => t.replace(/^#/, "").trim())
-                  .filter(Boolean)
-                  .slice(0, 12),
-              })
-            }
-            placeholder="#roads #safety"
-            className={createQuietInputClass}
-          />
-        </label>
-      </CreateMore>
-    </CivicCreateShell>
+        <HashtagInput value={draft.hashtags} onChange={hashtags=>patch({hashtags,topicsTouched:true})}/>
+      </div>
+    </CivicPostComposer>
   );
 }

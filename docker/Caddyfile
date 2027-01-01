@@ -1,0 +1,12 @@
+www.janark.org {
+	redir https://janark.org{uri} permanent
+}
+
+janark.org {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		header_up -Forwarded
+		header_up X-Real-IP {remote_host}
+		header_up -CF-Connecting-IP
+	}
+}

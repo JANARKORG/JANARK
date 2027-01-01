@@ -309,7 +309,15 @@ export function MediaAttach({
   }
 
   const panel = (
-    <div className="space-y-3 border-l-2 border-amber/40 pl-3">
+    <div className="space-y-3 border-l-2 border-amber/40 pl-3"
+      onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault()}}
+      onDrop={e=>{
+        if(!e.dataTransfer.files.length)return;
+        e.preventDefault();
+        if(busy)return;
+        if(e.dataTransfer.files.length!==1){setError("Select one file at a time.");return}
+        void uploadFile(e.dataTransfer.files[0]);
+      }}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-navy">
@@ -318,7 +326,7 @@ export function MediaAttach({
             {required ? "" : " (optional)"}
           </p>
           <p className="mt-1 text-xs text-muted">
-            Paste an image (⌘/Ctrl+V), upload a file, or paste a public https
+            Drop a file here, paste an image, upload a file, or paste a public https
             link.
           </p>
         </div>

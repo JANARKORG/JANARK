@@ -47,7 +47,7 @@ export default async function VotePage({ params }: Props) {
       <NonBindingLabel className="mt-3" />
 
       <p className="mt-4 text-base leading-relaxed text-navy/90">
-        <RichText text={proposal.description}/></p>
+        <RichText formatted text={proposal.description}/></p>
       <Backlinks kind="vote" id={proposal.id}/>
 
       {proposal.mediaUrl ? (

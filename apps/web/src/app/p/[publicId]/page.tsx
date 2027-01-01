@@ -100,7 +100,7 @@ export default async function PublicPostPage({ params }: Props) {
         body={body}
       />
       <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-        <RichText text={body}/>
+        <RichText formatted text={body}/>
       </p>
 <Backlinks kind="discussion" id={displayId}/>
       {mediaUrl ? (

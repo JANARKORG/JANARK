@@ -76,7 +76,7 @@ export function NoticeView({ id }: { id: string }) {
             {notice.createdAt}
           </p>
           <p className="mt-4 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-            <RichText text={notice.description}/>
+            <RichText formatted text={notice.description}/>
           </p>
 <Backlinks kind="notice" id={notice.id}/>
           {notice.mediaUrl ? (

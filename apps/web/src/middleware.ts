@@ -81,12 +81,24 @@ function withSecurityHeaders(res: NextResponse) {
  * `/unreleased` = portal home; `/unreleased/*` rewrites to real app routes.
  * Bare portal paths (e.g. `/feed`) redirect under `/unreleased`.
  */
+import {sandboxActive} from "./lib/public-sandbox";
 export function middleware(req: NextRequest) {
+  if(process.env.JANARK_PUBLIC_SANDBOX && (!sandboxActive() || req.nextUrl.pathname.includes("/api/auth/phone/"))){
+    return withSecurityHeaders(new NextResponse("Temporary access unavailable",{status:403}));
+  }
   try {
     assertProductionSecurity();
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);
     return withSecurityHeaders(new NextResponse("Server misconfigured", { status: 503 }));
+  }
+
+  if (process.env.JANARK_READ_ONLY_PREVIEW === "1" &&
+      !["GET", "HEAD"].includes(req.method)) {
+    return withSecurityHeaders(NextResponse.json(
+      { code: "READ_ONLY", error: "This preview is read-only." },
+      { status: 405, headers: { Allow: "GET, HEAD" } },
+    ));
   }
 
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");

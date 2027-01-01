@@ -25,6 +25,7 @@ export function useCreateDraft<T extends object>(name: string, empty: T) {
         const restored = { ...empty, ...parsed };
         lastSaved.current = JSON.stringify(restored);
         setDraft(restored);
+        setDraftNote("Draft restored · This tab");
       }
     } catch {
       /* ignore */
@@ -38,7 +39,7 @@ export function useCreateDraft<T extends object>(name: string, empty: T) {
     try {
       const value = JSON.stringify(draft);
       sessionStorage.setItem(key, value);
-      if (lastSaved.current !== null || value !== JSON.stringify(empty)) setDraftNote("Draft saved");
+      if (lastSaved.current !== null || value !== JSON.stringify(empty)) setDraftNote("Saved in this tab · "+new Date().toLocaleTimeString());
       lastSaved.current = value;
     } catch {
       setDraftNote("Draft not saved. Copy your text before leaving or retry Save draft.");
@@ -52,9 +53,10 @@ export function useCreateDraft<T extends object>(name: string, empty: T) {
   }, [draft, saveDraftNow]);
 
   useEffect(() => {
-    if (draftNote !== "Draft saved") return;
-    const t = window.setTimeout(() => setDraftNote(null), 1800);
-    return () => window.clearTimeout(t);
+    if (!draftNote?.includes("not saved")) return;
+    const warn=(event:BeforeUnloadEvent)=>event.preventDefault();
+    window.addEventListener("beforeunload",warn);
+    return ()=>window.removeEventListener("beforeunload",warn);
   }, [draftNote]);
 
   const patch = useCallback((partial: Partial<T>) => {

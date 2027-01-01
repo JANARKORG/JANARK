@@ -1,3 +1,4 @@
+import { modulesEnabled } from "@/lib/participation/runtime";
 import { Prisma } from "@/generated/prisma/client";
 import {
   createHash,
@@ -280,7 +281,7 @@ export async function guardAnonymousWrite(
     }
     const phone = await assertAnonymousPhone(phoneHash);
     if (!phone.ok) return phone;
-    if (process.env.NODE_ENV === "development" && process.env.JANARK_PARTICIPATION_DIR &&
+    if (modulesEnabled() &&
         /^(?:issue-create|discussion|engage-comment|(?:comment|feed)-edit|(?:share|notice|report|proposal|demand|meme)-(?:edit|create))$/.test(action)) {
       const {validatePublication} = await import("./communication/host");
       if (!await validatePublication(req,body)) {

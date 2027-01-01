@@ -57,7 +57,7 @@ export default async function ReportDetailPage({ params }: Props) {
         body={report.body}
       />
       <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-        <RichText text={report.body}/></p>
+        <RichText formatted text={report.body}/></p>
       <Backlinks kind="report" id={report.id}/>
       {report.mediaUrl ? (
         <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">

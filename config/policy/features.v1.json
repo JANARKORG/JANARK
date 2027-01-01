@@ -42,5 +42,26 @@
     "media": true,
     "uploads": true,
     "mediaDelivery": true
+  },
+  "sandbox": {
+    "publicWrites": true,
+    "auth": true,
+    "reports": true,
+    "reportChanges": true,
+    "flags": true,
+    "moderation": false,
+    "petitions": true,
+    "voting": true,
+    "proposals": true,
+    "reactions": true,
+    "comments": true,
+    "publishing": true,
+    "follows": true,
+    "preferences": true,
+    "forms": false,
+    "telemetry": false,
+    "media": true,
+    "uploads": true,
+    "mediaDelivery": true
   }
 }

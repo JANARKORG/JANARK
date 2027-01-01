@@ -79,6 +79,7 @@ function DraftComposer() {
     [],
   );
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
   const captionRef = useRef<HTMLTextAreaElement>(null);
@@ -105,15 +106,26 @@ function DraftComposer() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (!hydrated || draft.placeManual || draft.locationLabel) return;
-    if (!navigator.geolocation) return;
+  const [locationError, setLocationError] = useState("");
+  const locationRequest = useRef(0);
+  useEffect(() => () => { locationRequest.current++; }, []);
+  function locate() {
+    if (!hydrated || locating) return;
+    const request = ++locationRequest.current;
+    const failed = () => {
+      if (request !== locationRequest.current) return;
+      setLocating(false);
+      setLocationError("Could not detect your location. Enter a neighbourhood or city instead.");
+    };
+    setLocationError("");
+    if (!navigator.geolocation) return failed();
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        if (request !== locationRequest.current) return;
         try {
           const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&zoom=14`,
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude.toFixed(2)}&lon=${pos.coords.longitude.toFixed(2)}&zoom=14`,
             { headers: { Accept: "application/json" } },
           );
           if (!res.ok) throw new Error("geo");
@@ -129,18 +141,19 @@ function DraftComposer() {
             state: a.state,
             country: a.country,
           });
+          if (request !== locationRequest.current) return;
           setPlace(resolved);
           patch({ locationLabel: resolved.label });
         } catch {
-          /* ignore */
+          failed();
         } finally {
-          setLocating(false);
+          if (request === locationRequest.current) setLocating(false);
         }
       },
-      () => setLocating(false),
+      failed,
       { timeout: 8000, maximumAge: 600_000 },
     );
-  }, [hydrated, draft.placeManual, draft.locationLabel, patch]);
+  }
 
   useEffect(() => {
     if (!draft.locationLabel.trim()) {
@@ -225,6 +238,7 @@ function DraftComposer() {
 
   return (
     <CivicCreateShell
+      mediaKind="Share" uploading={uploading}
       intent="Share something with your community"
       support="Civic observations, progress, events, awareness — not a lifestyle feed."
       backHref={portalHref("/")}
@@ -267,6 +281,7 @@ function DraftComposer() {
       publishLabel="Publish"
       publishing={saving}
       canPublish={
+        !uploading &&
         acceptedTerms &&
         Boolean(draft.caption.trim()) &&
         Boolean(draft.mediaUrl.trim())
@@ -287,7 +302,7 @@ function DraftComposer() {
           </span>
         </button>
       ) : (
-        <MediaAttach
+        <MediaAttach onUploading={setUploading}
           value={draft.mediaUrl}
           onChange={(url) => {
             patch({ mediaUrl: url });
@@ -365,14 +380,21 @@ function DraftComposer() {
         </span>
         <input
           value={draft.locationLabel}
-          onChange={(e) =>
-            patch({ locationLabel: e.target.value, placeManual: true })
-          }
+          onChange={(e) => {
+            locationRequest.current++;
+            setLocating(false);
+            setLocationError("");
+            patch({ locationLabel: e.target.value, placeManual: true });
+          }}
           placeholder="Neighbourhood or city"
           className={createQuietInputClass}
         />
       </label>
 
+      <button type="button" className="min-h-11 text-sm font-semibold text-link hover:underline"
+        disabled={locating || !hydrated} onClick={locate}>Use device location</button>
+      <p className="text-xs text-muted">Optional. Sends approximate coordinates to OpenStreetMap to find your area.</p>
+      {locationError && <p role="status" className="text-sm text-danger">{locationError}</p>}
       <CreateSpacer />
 
       <CreateMore summary="Optional · tag issue or petition">

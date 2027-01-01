@@ -19,7 +19,12 @@ import {
 import { clearTabDrafts, sessionEnded, sessionVerified } from "@/lib/draft-storage";
 import { PhoneAuth } from "@/components/PhoneAuth";
 
+import { PreviewProfile, usePreviewGuest } from "./PreviewProfile";
+
 type AuthCtx = {
+  sandbox:boolean;
+  previewUntil: number;
+  profile: ReturnType<typeof usePreviewGuest>;
   session: PhoneSession | null;
   sessionReady: boolean;
   /** Open login modal only when an action needs auth */
@@ -38,7 +43,8 @@ type AuthCtx = {
 
 const Ctx = createContext<AuthCtx | null>(null);
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({ children, sandbox=false, previewUntil = 0 }: { sandbox?:boolean; children: ReactNode; previewUntil?: number }) {
+  const profile = usePreviewGuest(previewUntil);
   const [session, setSession] = useState<PhoneSession | null>(null);
   /** Keep session null until after mount so SSR HTML matches the first client paint. */
   const [sessionReady, setSessionReady] = useState(false);
@@ -148,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider
       value={{
-        sessionReady,
+        sandbox, previewUntil, profile, sessionReady,
         session: sessionReady ? session : null,
         openLogin,
         closeLogin,
@@ -168,6 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }}
         >
           <div className="max-h-[min(92dvh,100%)] w-full max-w-md overflow-y-auto border border-line bg-white shadow-xl sm:max-h-[90vh] pb-[env(safe-area-inset-bottom,0px)]">
+            {previewUntil ? <PreviewProfile profile={profile} until={previewUntil} close={closeLogin} /> : <>
             <div className="sticky top-0 z-10 border-b border-line bg-cream px-4 py-4 sm:px-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -178,7 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     id="login-modal-title"
                     className="font-display mt-1 text-xl text-navy sm:text-2xl"
                   >
-                    Log in with your phone
+                    {sandbox?"Temporary profile":"Log in with your phone"}
                   </h2>
                 </div>
                 <button
@@ -191,11 +198,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 </button>
               </div>
               <p className="mt-2 text-sm text-muted">
-                To {reason}, confirm with a one-time code.
+                To {reason}, {sandbox?"create a profile or use your saved code.":"confirm with a one-time code."}
               </p>
             </div>
 
-            <div className="space-y-3 border-b border-line bg-sand/40 px-4 py-4 text-sm text-navy/90 sm:px-5">
+            {!sandbox && <div className="space-y-3 border-b border-line bg-sand/40 px-4 py-4 text-sm text-navy/90 sm:px-5">
               <p className="font-medium text-navy">
                 We keep complete anonymity
               </p>
@@ -214,7 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 </li>
                 <li>No name, email, or real-world identity is required.</li>
               </ul>
-            </div>
+            </div>}
 
             <div className="p-4 sm:p-5">
               <PhoneAuth
@@ -225,6 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 }}
               />
             </div>
+            </>}
           </div>
         </div>
       )}

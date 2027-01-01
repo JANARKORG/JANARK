@@ -1,3 +1,5 @@
+import { hostedModules } from './participation/runtime';
+import {sandboxActive} from "./public-sandbox";
 import manifest from "../../../../config/policy/features.v1.json";
 
 const keys = [
@@ -31,10 +33,11 @@ export function resolveCapabilities(profile: unknown, disabled = ""): Flags {
 }
 
 export function capabilities() {
-  const profile = process.env.NODE_ENV === "development" ? manifest.development : manifest.production;
-  const features = resolveCapabilities(profile, process.env.JANARK_DISABLE_FEATURES);
+  const trial=sandboxActive();
+  const profile = process.env.JANARK_PUBLIC_SANDBOX ? (trial ? manifest.sandbox : null) : process.env.NODE_ENV === "development" ? manifest.development : manifest.production;
+  const features = resolveCapabilities(trial && hostedModules() ? {...manifest.sandbox, moderation:true} : profile, process.env.JANARK_DISABLE_FEATURES);
   const smsLimit = Number(process.env.JANARK_SMS_LIMIT_24H);
-  if (process.env.NODE_ENV === "production" && (!Number.isSafeInteger(smsLimit) || smsLimit < 1)) {
+  if (!trial && process.env.NODE_ENV === "production" && (!Number.isSafeInteger(smsLimit) || smsLimit < 1)) {
     features.auth = false;
   }
   // Durable writes need a background consumer even after the last request ends.

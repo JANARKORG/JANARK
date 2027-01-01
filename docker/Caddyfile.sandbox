@@ -1,0 +1,18 @@
+www.janark.org {
+  redir https://janark.org{uri} permanent
+}
+janark.org {
+  encode zstd gzip
+  header X-Robots-Tag "noindex, nofollow"
+  @private path /api/admin* /api/auth/phone/* /api/internal/* /api/moderation/* /api/cron/* /api/dev/* /api/debug/* /unreleased/api/*
+  respond @private 404
+  request_body {
+    max_size 10MB
+  }
+  reverse_proxy janarktrial-app-1:3000 {
+    header_up -Forwarded
+    header_up -CF-Connecting-IP
+    header_up -Authorization
+    header_up X-Real-IP {remote_host}
+  }
+}

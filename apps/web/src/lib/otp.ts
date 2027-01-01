@@ -56,7 +56,7 @@ export async function verifyOtp(db: PrismaClient, normalized: string, code: stri
     const claim = await tx.phoneOtp.updateMany({ where: eligible, data: { consumed: true } });
     if (claim.count !== 1) return null;
     await tx.phoneOtp.updateMany({ where: { phoneHash, consumed: false }, data: { consumed: true } });
-    const hint = phoneHint(normalized);
+    const hint = normalized.startsWith("trial:") ? "Temporary" : phoneHint(normalized);
     const identity = await tx.phoneIdentity.upsert({
       where: { phoneHash },
       create: { phoneHash, phoneHint: hint, anonId: generateAnonId() },

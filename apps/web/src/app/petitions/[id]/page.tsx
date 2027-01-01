@@ -1,4 +1,4 @@
-import { RichText, Backlinks } from "@/components/communication/Editor";
+import { PetitionText, Backlinks } from "@/components/communication/Editor";
 import { PostDetail, PostTitle } from "@/components/PostDetail";
 import { hasLinkedAuthor } from "@/lib/identity";
 import { capabilities } from "@/lib/capabilities";
@@ -71,7 +71,7 @@ export default async function PetitionDetailPage({ params }: Props) {
         body={demand.body}
       />}
       <p className="mt-5 whitespace-pre-wrap text-base leading-relaxed text-navy/90">
-        <RichText text={demand.body}/></p>
+        <PetitionText text={demand.body}/></p>
       <Backlinks kind="petition" id={demand.id}/>
       {demand.mediaUrl ? (
         <div className="mt-4 overflow-hidden rounded-lg bg-navy/5">

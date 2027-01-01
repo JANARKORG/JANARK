@@ -13,6 +13,7 @@ export const fetchCache = "force-no-store";
 
 /** Confirm OTP → httpOnly session cookie + public anon profile fields */
 export async function POST(req: Request) {
+  if(process.env.JANARK_PUBLIC_SANDBOX)return new Response(null,{status:404});
   const paused = requireCapability("auth");
   if (paused) return paused;
   const body = (await req.json()) as Record<string, unknown>;

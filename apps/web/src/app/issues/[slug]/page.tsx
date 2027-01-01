@@ -99,7 +99,7 @@ export default async function IssueDetailPage({ params }: Props) {
           Summary
         </h2>
         <p className="mt-2 text-base leading-relaxed text-navy/90">
-          <RichText text={issue.summary}/></p>
+          <RichText formatted text={issue.summary}/></p>
       <Backlinks kind="issue" id={slug}/>
         {issue.mediaUrl ? (
           <div className="mt-5 overflow-hidden">

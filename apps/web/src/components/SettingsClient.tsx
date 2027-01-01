@@ -125,7 +125,7 @@ const NAV = [
 export function SettingsClient() {
   const [privateExits,setPrivateExits]=useState(false);
   useEffect(()=>{
-    if(process.env.NODE_ENV!=="development")return;
+    if(process.env.NODE_ENV!=="development" && process.env.NEXT_PUBLIC_JANARK_TRIAL_MODULES!=="1")return;
     const controller=new AbortController();
     fetch("/api/communities/availability",{signal:controller.signal,cache:"no-store"})
       .then(r=>r.json()).then(v=>setPrivateExits(v.exits===true)).catch(()=>{});
@@ -271,7 +271,7 @@ export function SettingsClient() {
         title="Notifications"
         hint="Choose which activity you want to hear about."
       >
-        {process.env.NEXT_PUBLIC_JANARK_COMMUNICATION_PREVIEW==="1"&&<Link className="block py-3 text-sm font-semibold underline" href={portalHref("/notifications")}>Message requests and reference alerts</Link>}
+        {(process.env.NEXT_PUBLIC_JANARK_TRIAL_MODULES==="1" || process.env.NEXT_PUBLIC_JANARK_COMMUNICATION_PREVIEW==="1")&&<Link className="block py-3 text-sm font-semibold underline" href={portalHref("/notifications")}>Message requests and reference alerts</Link>}
         <ToggleRow
           label="Replies to my posts & comments"
           checked={prefs.notifyReplies}

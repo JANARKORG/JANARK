@@ -1,4 +1,6 @@
 "use client";
+import {HashtagInput} from "./HashtagInput";
+import { CivicPostComposer } from "@/components/CivicPostComposer";
 
 import { Editor } from "@/components/communication/Editor";
 import Link from "next/link";
@@ -6,8 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
-  CivicCreateShell,
-  CreateMore,
+
   CreateSpacer,
   createBodyClass,
   createQuietInputClass,
@@ -82,20 +83,17 @@ export function CreateVoteComposer() {
 function DraftComposer() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
-  const { draft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =
+  const { draft, patch, draftNote, saveDraftNow, clearDraft } =
     useCreateDraft(DRAFT_KEY, EMPTY_DRAFT);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [issues, setIssues] = useState<{ slug: string; title: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    const t = window.setTimeout(() => titleRef.current?.focus(), 50);
-    return () => window.clearTimeout(t);
-  }, [hydrated]);
+
 
   useEffect(() => {
     fetch("/api/issues", { cache: "no-store" })
@@ -186,6 +184,7 @@ function DraftComposer() {
         }),
       });
       const data = await res.json();
+      if(res.ok && !data?.proposal?.id){setError("Publication could not be confirmed. Check your profile before retrying.");return}
       if (!res.ok) {
         setError(data.error ?? "Could not publish");
         return;
@@ -205,9 +204,9 @@ function DraftComposer() {
         {draft.title.trim()}
       </p>
       <div className="mt-5 space-y-2">
-        {choices.map((c) => (
+        {choices.map((c,i) => (
           <div
-            key={c}
+            key={i}
             className="flex items-center gap-3 rounded-xl bg-cream/70 px-3 py-2.5 text-sm"
           >
             <span className="size-3.5 rounded-full border border-navy/25" />
@@ -219,7 +218,7 @@ function DraftComposer() {
   );
 
   return (
-    <CivicCreateShell
+    <CivicPostComposer data={{uploading,type:"Vote",title:draft.title,body:draft.description,hashtags:draft.hashtags,mediaUrl:draft.mediaUrl,update:text=>patch({description:text}),discard:()=>{clearDraft();window.location.reload()}}}
       intent="What question should people vote on?"
       support="One clear question. Everything else is optional."
       backHref={portalHref("/vote")}
@@ -236,10 +235,10 @@ function DraftComposer() {
       onSaveDraft={saveDraftNow}
       publishLabel="Publish vote"
       publishing={saving}
-      canPublish={acceptedTerms && Boolean(draft.title.trim())}
+      canPublish={acceptedTerms && Boolean(draft.title.trim()) && choices.length>=2 && new Set(choices.map(c=>c.toLowerCase())).size===choices.length}
     >
       <label className="block">
-        <span className="sr-only">Question</span>
+        <span >Question * · {draft.title.length} characters</span>
         <textarea
           ref={titleRef}
           required
@@ -253,16 +252,16 @@ function DraftComposer() {
 
       <CreateSpacer size="sm" />
 
-      <label className="block">
-        <span className="sr-only">Context</span>
-        <Editor
+      <div><label htmlFor="post-body">
+        <span >Context · {draft.description.length} characters</span>
+        </label><Editor composer id="post-body"
           rows={3}
           value={draft.description}
           onChange={(e) => patch({ description: e.target.value })}
           placeholder="Add context (optional)"
           className={createBodyClass}
         />
-      </label>
+      </div>
 
       <CreateSpacer />
 
@@ -276,7 +275,7 @@ function DraftComposer() {
           Photo
         </button>
       ) : (
-        <MediaAttach
+        <MediaAttach onUploading={setUploading}
           value={draft.mediaUrl}
           onChange={(url) => {
             patch({ mediaUrl: url });
@@ -289,11 +288,7 @@ function DraftComposer() {
 
       <CreateSpacer />
 
-      <CreateMore
-        summary={`More · ${VOTE_FORMATS.find((f) => f.id === draft.format)?.label} · ${
-          draft.audience === "national" ? "Everyone" : "My area"
-        }`}
-      >
+      <div className="mt-5 space-y-5">
         <fieldset>
           <legend className="text-sm text-navy">Vote format</legend>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -323,6 +318,7 @@ function DraftComposer() {
           ) : null}
         </fieldset>
 
+        {draft.format==="multiple" && (choices.length<2||new Set(choices.map(c=>c.toLowerCase())).size!==choices.length) && <p role="status">Enter at least two distinct choices.</p>}
         <label className="block">
           <span className="text-sm text-navy">Audience</span>
           <select
@@ -339,18 +335,18 @@ function DraftComposer() {
 
         {draft.audience === "area" ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <input
+            <label>City<input
               value={draft.city}
               onChange={(e) => patch({ city: e.target.value })}
               placeholder="City"
               className={createQuietInputClass}
-            />
-            <input
+            /></label>
+            <label>State<input
               value={draft.state}
               onChange={(e) => patch({ state: e.target.value })}
               placeholder="State"
               className={createQuietInputClass}
-            />
+            /></label>
           </div>
         ) : null}
 
@@ -374,24 +370,8 @@ function DraftComposer() {
           ) : null}
         </label>
 
-        <label className="block">
-          <span className="text-sm text-navy">Topics</span>
-          <input
-            value={draft.hashtags.join(" ")}
-            onChange={(e) =>
-              patch({
-                hashtags: e.target.value
-                  .split(/[\s,]+/)
-                  .map((t) => t.replace(/^#/, "").trim())
-                  .filter(Boolean)
-                  .slice(0, 12),
-              })
-            }
-            placeholder="#environment #plastic"
-            className={createQuietInputClass}
-          />
-        </label>
-      </CreateMore>
-    </CivicCreateShell>
+        <HashtagInput value={draft.hashtags} onChange={hashtags=>patch({hashtags})}/>
+      </div>
+    </CivicPostComposer>
   );
 }

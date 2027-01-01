@@ -449,3 +449,43 @@ svg {
   .civic.space-y-5 > :not(:last-child) { margin-bottom: 14px; }
   .civic .civic-card { border-radius: 10px; }
 }
+
+/* Civic creation routes share one editing surface. */
+.post-workspace{background:#f7f8fa;color:#172b3a;min-height:100%;font-family:var(--font-inter),system-ui,sans-serif;container-type:inline-size}
+.post-grid{max-width:1136px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+.post-sheet{width:100%;max-width:800px;margin:auto;background:white;padding:18px clamp(14px,3cqw,32px) 0;min-width:0}
+.post-types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:4px 2px 8px;margin:16px -2px;scrollbar-width:thin}
+.post-types a{display:flex;align-items:center;justify-content:center;gap:6px;flex:1;min-height:46px;padding:8px;color:#203e53;font-size:14px;font-weight:550;border-radius:9px;border:1px solid #ced8df}
+.post-types a:hover,.post-actions button:hover{background:#f3f6f7}
+.post-types a[aria-current]{background:#203e53;color:white;border-color:#203e53}
+.post-sheet :focus-visible{outline:2px solid #326e69;outline-offset:2px}
+.post-fields :is(textarea,select,input:not([type=checkbox],[type=radio],[type=hidden],[aria-hidden=true])){display:block;width:100%;min-width:0;min-height:46px;padding:10px 12px;background:white;border:1px solid #aebfc9;border-radius:9px;font-size:16px;color:#172b3a;line-height:1.5}
+.post-fields textarea{resize:vertical}
+.post-fields :is(textarea,input)::placeholder{color:#677888;opacity:1}
+.post-fields :is(textarea,select,input):focus{border-color:#326e69;outline:2px solid #508a8340}
+.post-fields button[aria-pressed=true]{background:#203e53;color:white}
+.post-workspace h3{font-size:17px;font-weight:600;color:#203e53;margin-bottom:6px}
+.post-context{display:none}
+.post-actions{position:sticky;bottom:0;z-index:12;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:12px 0 calc(12px + env(safe-area-inset-bottom,0px));background:white;border-top:1px solid #dce3e7;margin-top:20px}
+.post-actions button{min-height:44px;padding:0 10px;border-radius:8px;font-size:14px;font-weight:600;color:#203e53}
+.post-actions button[type=submit]{background:#203e53;color:white;padding:0 16px}
+.post-actions button[type=submit]:hover{background:#315970}
+.post-actions button:disabled{opacity:.55;cursor:not-allowed}
+@container (min-width: 900px){
+ .post-grid{grid-template-columns:minmax(0,1fr) minmax(280px,28%);gap:24px;padding:20px}
+ .post-context{display:block;position:sticky;top:28px;padding:12px 8px}
+ .post-help{display:none}
+ .post-sheet{border:1px solid #dce3e7;border-radius:12px}
+}
+@container (max-width: 490px){
+ .post-actions{display:grid;grid-template-columns:repeat(3,1fr)}
+ .post-actions p,.post-actions button[type=submit]{grid-column:1/-1}
+ .post-actions button{padding:0 4px;width:100%}
+}
+.post-fields label{display:block;font-size:14px;font-weight:600;color:#203e53;margin-bottom:6px}
+.post-fields textarea,.post-fields input{font-weight:400;scroll-margin-block:90px 180px}
+.post-fields > div[aria-hidden=true]{height:16px}
+.post-fields #post-title{font-weight:600;font-size:18px}
+.post-types svg{flex-shrink:0}
+@media(max-width:640px){.post-types a{flex-direction:column;font-size:12px;gap:3px;padding:6px 0}}
+@media(max-width:359px){.post-types a{font-size:11px}}

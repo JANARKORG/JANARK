@@ -488,6 +488,7 @@ export function VisitTelemetry() {
     });
 
     const onClick = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('.dm,a[href*="/messages"]')) return;
       if (e.target instanceof Element && e.target.closest('a[href="/donate"]')) return;
       if (e.target instanceof Element && e.target.closest('a[href*="/events"],a[href*="/communities"]')) return;
       state.clickEvents += 1;

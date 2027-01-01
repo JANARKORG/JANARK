@@ -53,7 +53,7 @@ function consentAudit(db) {
   `).get();
 }
 
-export function inspectSnapshot(file) {
+export function inspectSnapshot(file, extension = "") {
   const db = new DatabaseSync(file, { readOnly: true });
   const fixture = new DatabaseSync(":memory:");
   try {
@@ -89,6 +89,7 @@ export function inspectSnapshot(file) {
     const matches = [];
     for (const name of history) {
       fixture.exec(sql(name));
+      if (extension && name === history.at(-1)) fixture.exec(extension);
       if (actual === signature(fixture)) matches.push(name);
     }
     const [objects, tables] = JSON.parse(actual);

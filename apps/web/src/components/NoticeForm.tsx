@@ -1,13 +1,13 @@
 "use client";
+import { CivicPostComposer } from "@/components/CivicPostComposer";
 
 import { Editor } from "@/components/communication/Editor";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { DemoBadge } from "@/components/Ui";
-import { useAuth } from "@/components/AuthModal";
+import {useCreateDraft} from "./useCreateDraft";
+import { DraftSessionCheck,useHydratedSession,useAuth } from "@/components/AuthModal";
 import { HashtagInput } from "@/components/HashtagInput";
 import { MediaAttach } from "@/components/MediaAttach";
-import { PostTermsAccept } from "@/components/PostTermsAccept";
 import { useCivicPostTermsAccept } from "@/components/useCivicPostTermsAccept";
 import { termsPayload } from "@/lib/civic-post-terms";
 import { portalHref } from "@/lib/paths";
@@ -19,16 +19,18 @@ const TARGETS = [
   { value: "institution", label: "Institution / Body" },
 ] as const;
 
-export function NoticeForm() {
+const empty={title:"",description:"",mediaUrl:"",hashtags:[] as string[],target:"national",targetDetail:""};
+export function NoticeForm(){
+ const {sessionReady,session}=useHydratedSession();
+ return sessionReady?<NoticeDraft key={session?.anonId??"guest"}/>:<DraftSessionCheck/>;
+}
+function NoticeDraft(){
   const router = useRouter();
   const { ensureAuth } = useAuth();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [mediaUrl, setMediaUrl] = useState("");
-  const [hashtags, setHashtags] = useState<string[]>([]);
-  const [target, setTarget] = useState("national");
-  const [targetDetail, setTargetDetail] = useState("");
+  const {draft,patch,draftNote,saveDraftNow,clearDraft}=useCreateDraft("janark-notice-draft-v1",empty);
+  const {title,description,mediaUrl,hashtags,target,targetDetail}=draft;
   const [error, setError] = useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
 
@@ -64,6 +66,8 @@ export function NoticeForm() {
         setError(data.error ?? "Could not publish notice");
         return;
       }
+      if(!data.notice?.id)throw Error();
+      clearDraft();
       router.push(portalHref(`/notice/${data.notice.id}`));
     } catch {
       setError("Network error — check the database connection.");
@@ -72,53 +76,40 @@ export function NoticeForm() {
     }
   }
 
-  return (
-    <form
-      onSubmit={onSubmit}
-      className="max-w-2xl space-y-5"
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-2xl text-navy sm:text-3xl">
-          Raise a notice
-        </h1>
-        <DemoBadge />
-      </div>
-      <p className="text-sm leading-relaxed text-muted">
-        Browse and draft freely. When you publish, we ask for a phone OTP and
-        keep complete anonymity — your number is never shown.
-      </p>
-
-      {error && <p className="text-sm text-danger">{error}</p>}
-
-      <label className="block">
+  return <CivicPostComposer data={{uploading,type:"Notice",title:draft.title,body:draft.description,hashtags:draft.hashtags,mediaUrl:draft.mediaUrl,update:text=>patch({description:text}),discard:()=>{clearDraft();window.location.reload()}}} intent="Notice" termsId="posting-terms"
+    onSubmit={onSubmit} acceptedTerms={acceptedTerms} onAcceptedChange={setAcceptedTerms}
+    draftNote={draftNote} onSaveDraft={saveDraftNow} publishing={saving} error={error}
+    publishLabel="Publish notice" canPublish={acceptedTerms && !!title.trim() && !!description.trim()}
+    preview={<><strong>{title}</strong><p>{target} {targetDetail}</p></>}>
+    <div className="space-y-4"><label className="block">
         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
           Title
         </span>
         <input
           required
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => patch({title:e.target.value})}
           className="w-full border border-line bg-white px-3 py-2.5 text-navy outline-none focus:border-amber"
           placeholder="What needs attention?"
         />
       </label>
 
-      <label className="block">
+      <div><label htmlFor="post-body">
         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
           Description
         </span>
-        <Editor
+        </label><Editor composer id="post-body"
           required
           rows={6}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => patch({description:e.target.value})}
           className="w-full border border-line bg-white px-3 py-2.5 text-navy outline-none focus:border-amber"
           placeholder="Facts, context, and what you want citizens to notice…"
         />
-      </label>
+      </div>
 
-      <MediaAttach value={mediaUrl} onChange={setMediaUrl} />
-      <HashtagInput value={hashtags} onChange={setHashtags} />
+      <MediaAttach onUploading={setUploading} value={mediaUrl} onChange={mediaUrl=>patch({mediaUrl})} />
+      <HashtagInput value={hashtags} onChange={hashtags=>patch({hashtags})} />
 
       <label className="block">
         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
@@ -126,7 +117,7 @@ export function NoticeForm() {
         </span>
         <select
           value={target}
-          onChange={(e) => setTarget(e.target.value)}
+          onChange={(e) => patch({target:e.target.value})}
           className="w-full border border-line bg-white px-3 py-2.5 text-navy outline-none focus:border-amber"
         >
           {TARGETS.map((t) => (
@@ -143,24 +134,12 @@ export function NoticeForm() {
         </span>
         <input
           value={targetDetail}
-          onChange={(e) => setTargetDetail(e.target.value)}
+          onChange={(e) => patch({targetDetail:e.target.value})}
           className="w-full border border-line bg-white px-3 py-2.5 text-navy outline-none focus:border-amber"
           placeholder="e.g. District collector, State health dept…"
         />
       </label>
-
-      <PostTermsAccept
-        accepted={acceptedTerms}
-        onAcceptedChange={setAcceptedTerms}
-      />
-
-      <button
-        type="submit"
-        disabled={saving || !acceptedTerms}
-        className="bg-amber px-6 py-3 text-sm font-semibold text-on-amber transition hover:bg-amber-bright disabled:opacity-60"
-      >
-        {saving ? "Publishing…" : "Publish notice"}
-      </button>
-    </form>
-  );
+      <small>{title.length} title characters · {description.length} description characters</small>
+    </div>
+  </CivicPostComposer>;
 }

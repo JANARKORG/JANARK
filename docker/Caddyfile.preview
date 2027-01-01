@@ -1,0 +1,19 @@
+www.janark.org {
+	redir https://janark.org{uri} permanent
+}
+
+janark.org {
+	encode zstd gzip
+	@write not method GET HEAD
+	respond @write "This preview is read-only." 405
+	@private path /api/admin* /api/auth/phone/* /api/internal/* /api/moderation/* /api/cron/* /api/dev/* /api/debug/* /unreleased/api/*
+	respond @private 404
+	reverse_proxy app:3000 {
+		header_up -Forwarded
+		header_up -CF-Connecting-IP
+		header_up -Cookie
+		header_up -Authorization
+		header_up X-Real-IP {remote_host}
+		header_down -Set-Cookie
+	}
+}

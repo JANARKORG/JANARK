@@ -18,6 +18,8 @@ COPY config ./config
 COPY apps/web ./apps/web
 
 ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
+ARG NEXT_PUBLIC_JANARK_TRIAL_MODULES=0
+ENV NEXT_PUBLIC_JANARK_TRIAL_MODULES=$NEXT_PUBLIC_JANARK_TRIAL_MODULES
 ARG NEXT_PUBLIC_ADS_ENABLED=
 ARG NEXT_PUBLIC_ADSENSE_PUBLISHER_ID=
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
@@ -59,6 +61,8 @@ COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 # The runtime migration CLI is pinned by the root production lockfile.
 RUN test -x /app/node_modules/.bin/prisma
 
+COPY post-launch/migrations ./post-launch/migrations
+COPY scripts/sandbox-modules.mjs ./scripts/sandbox-modules.mjs
 COPY scripts/sqlite-preflight.mjs ./scripts/sqlite-preflight.mjs
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \

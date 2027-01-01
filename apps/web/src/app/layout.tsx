@@ -1,3 +1,4 @@
+import { capabilities } from "@/lib/capabilities";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import {
@@ -20,6 +21,7 @@ import {
   BRAND_SUPPORT,
   BRAND_TAGLINE,
   PUBLIC_LAUNCH_LABEL,
+  PUBLIC_LAUNCH_ISO,
 } from "@/lib/launch";
 import { sys, templates } from "@/lib/config";
 import { DEFAULT_THEME_ID, THEME_STORAGE_KEY } from "@/lib/themes";
@@ -120,6 +122,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
+      data-telemetry={capabilities().features.telemetry ? "enabled" : undefined}
       lang="en"
       data-theme={DEFAULT_THEME_ID}
       className={`${inter.variable} ${lora.variable} ${fraunces.variable} ${literata.variable} ${sourceSans.variable} ${nunito.variable} ${outfit.variable} ${manrope.variable} h-full antialiased`}
@@ -130,10 +133,11 @@ export default function RootLayout({
       </head>
       <body className="surface-grain min-h-full overflow-x-hidden antialiased">
         <ThemeProvider>
-          <AuthProvider>
+          <AuthProvider sandbox={process.env.JANARK_PUBLIC_SANDBOX==="jan-2027"} previewUntil={process.env.JANARK_READ_ONLY_PREVIEW === "1"
+            ? Date.parse(PUBLIC_LAUNCH_ISO + "T00:00:00+05:30") : 0}>
             <PreferencesProvider>
               <Suspense fallback={null}>
-                <VisitTelemetry />
+                {capabilities().features.telemetry && <VisitTelemetry />}
               </Suspense>
               <Suspense fallback={null}>
                 <PortalShell>{children}</PortalShell>

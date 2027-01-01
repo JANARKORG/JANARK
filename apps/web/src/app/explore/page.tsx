@@ -64,7 +64,7 @@ function Explore() {
   const params = useSearchParams();
   const view = params.get("view");
   const tab = params.get("tab");
-  if (view === "news" || view === "institutions") return process.env.NODE_ENV==="development"
+  if (view === "news" || view === "institutions") return process.env.NEXT_PUBLIC_JANARK_TRIAL_MODULES==="1" || process.env.NODE_ENV==="development"
     ? <PublicDirectory news={view==="news"}/> : <p className="p-6">This directory is not available yet.</p>;
   if(view==="communities"||view==="events")return <LegacyModule kind={view} volunteer={tab==="volunteer"}/>;
   const browsing = !["communities", "events", "news", "institutions", "impact"].includes(view ?? "");

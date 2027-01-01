@@ -10,9 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function NewNoticePage() {
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-      <NoticeForm />
-    </div>
-  );
+  return <NoticeForm/>;
 }

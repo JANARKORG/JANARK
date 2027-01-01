@@ -1,3 +1,5 @@
+import {sandboxConfigured} from "./public-sandbox";
+import manifest from "../../../../config/policy/features.v1.json";
 import { smsConfigured } from "./sms";
 
 /**
@@ -55,7 +57,17 @@ export function assertProductionSecurity(): void {
     errors.push("NEXT_PUBLIC_SITE_URL must be a canonical HTTPS origin or explicit loopback demo");
   }
 
-  if (!smsConfigured()) {
+  if (process.env.JANARK_PUBLIC_SANDBOX) {
+    if (!sandboxConfigured() || smsConfigured() || process.env.JANARK_REVIEWER_IDS)
+      errors.push("Invalid public sandbox isolation settings");
+  } else if (process.env.JANARK_READ_ONLY_PREVIEW === "1") {
+    if (!manifest.production || manifest.production.auth !== false ||
+        Object.values(manifest.production).some(value => value !== false) ||
+        process.env.JANARK_PROJECTION_WORKER !== "0" ||
+        process.env.JANARK_SMS_LIMIT_24H !== "0" || smsConfigured()) {
+      errors.push("Read-only preview requires all capabilities, SMS and workers disabled");
+    }
+  } else if (!smsConfigured()) {
     errors.push("Configure an OTP SMS provider (Twilio or MSG91)");
   }
 

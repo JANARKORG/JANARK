@@ -7,7 +7,21 @@ import { getPhoneSession } from "@/lib/client-id";
 import Link from "next/link";
 import { portalHref } from "@/lib/paths";
 
+import { useAuth } from "@/components/AuthModal";
+import { PreviewProfile } from "@/components/PreviewProfile";
+
 function LoginInner() {
+  const { previewUntil, profile, sandbox } = useAuth();
+  if (previewUntil) return (
+    <div className="mx-auto max-w-md py-10">
+      <PreviewProfile profile={profile} until={previewUntil} />
+      <Link className="ml-5 text-link underline" href={portalHref("/")}>Back to portal</Link>
+    </div>
+  );
+  return <PhoneLogin sandbox={sandbox}/>;
+}
+
+function PhoneLogin({sandbox}:{sandbox:boolean}) {
   const router = useRouter();
   const search = useSearchParams();
   const next = search.get("next") || portalHref("/feed");
@@ -31,9 +45,9 @@ function LoginInner() {
     <div className="mx-auto max-w-md px-4 py-16 sm:px-6">
       <p className="text-xs uppercase tracking-wider text-muted">Optional login</p>
       <h1 className="font-display mt-2 text-3xl text-navy">
-        Log in with your phone
+        {sandbox?"Create a temporary profile":"Log in with your phone"}
       </h1>
-      <p className="mt-3 text-sm leading-relaxed text-muted">
+      {!sandbox && <><p className="mt-3 text-sm leading-relaxed text-muted">
         You can browse Janark without logging in. Phone OTP is only needed to
         post or react. We keep complete anonymity — we store a one-way hash
         only, never show your number, and you appear as Anonymous citizen.
@@ -48,7 +62,7 @@ function LoginInner() {
         </ul>
       </div>
 
-      <div className="mt-8">
+      </>}<div className="mt-8">
         <PhoneAuth
           onVerified={() => {
             router.replace(portalHref(next.startsWith("/") ? next : "/feed"));

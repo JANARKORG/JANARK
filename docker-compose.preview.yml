@@ -1,0 +1,12 @@
+# Pair with docker-compose.yml only. Existing janark-public handles TLS.
+services:
+  app:
+    build:
+      args:
+        NEXT_PUBLIC_SITE_URL: https://janark.org
+    environment:
+      NEXT_PUBLIC_SITE_URL: https://janark.org
+      JANARK_READ_ONLY_PREVIEW: "1"
+      JANARK_PROJECTION_WORKER: "0"
+      JANARK_SMS_LIMIT_24H: "0"
+      ALLOW_HTTP_SITE_URL: "0"

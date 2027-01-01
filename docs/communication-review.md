@@ -47,3 +47,21 @@ BASE_URL=http://localhost:3320 npm run validate:smoke
 - Verify each publication path including participation revisions. Extend event and community lifecycle notifications, grouping and delivery preferences. No approved news source is connected. Browser and native push, group messages and attachments remain disabled.
 - Complete keyboard, screen reader, touch, IME, undo, failure and load testing across browsers. The browser workflow covers Chromium at 1360 and 360 CSS pixels. Native validation checks existing contracts only.
 - Obtain separate privacy, retention, key management, abuse response and migration approvals before considering persistent deployment. No production key handling or cross-device delivery assurance is provided.
+
+## Messages UI validation
+
+Use a fresh disposable preview for the browser suites. The fixtures include synthetic contact requests and reports. Reusing the same accounts or running both suites concurrently can exhaust development OTP limits.
+
+```sh
+node --test post-launch/tests/*.test.mjs scripts/sandbox-modules.test.mjs
+PARTICIPATION_PORT=3563 node post-launch/dev.mjs --seed
+# In a second terminal after Preview fixtures ready
+PARTICIPATION_PORT=3563 node --test post-launch/messages-ui.test.mjs
+PARTICIPATION_PORT=3563 node --test post-launch/communication.test.mjs
+```
+
+At 1024 CSS pixels or wider, the header shortcut opens a compact inbox outside the messages page. Two conversations can be expanded at once. The account-keyed header remembers window IDs and minimised state during client navigation. Full reload, logout and account changes discard that state. Drafts exist only in mounted composers. Closing or minimising a chat discards unsent text. Below 1024px the shortcut navigates to Messages. Below 768px the list and selected thread appear separately.
+
+The existing communication endpoint checks the authenticated account before returning contact eligibility, seat metadata or inbox previews. The seat operation is for minimised tabs. Inbox preview text is opt-in for participant lists and never part of notification summaries. The pending cap uses the existing requestsPerDay setting in addition to the rolling 24-hour limit. Only active conversations can advance a read position. Foreground refresh intervals are 45 seconds for counts and minimised metadata, 15 seconds for lists, and 8 seconds for open threads when polling is enabled.
+
+The browser test writes panel, dock, full, tablet, mobile, mobile-list and zoom screenshots in docs/screenshots/communication. The zoom case reproduces the effective CSS viewport of 1280 × 840 at 200%. Verify native browser zoom, screen readers and physical device keyboards separately before release. No migration, new delivery service, telemetry collection or release flag change is required.

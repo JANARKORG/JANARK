@@ -1,0 +1,14 @@
+# Use with docker-compose.yml and a dedicated janarktrial Compose project only.
+services:
+  app:
+    build:
+      args:
+        NEXT_PUBLIC_SITE_URL: https://janark.org
+    environment:
+      DATABASE_URL: file:/data/sandbox.db
+      NEXT_PUBLIC_SITE_URL: https://janark.org
+      JANARK_PUBLIC_SANDBOX: jan-2027
+      JANARK_PROJECTION_WORKER: "1"
+      JANARK_SMS_LIMIT_24H: "0"
+      JANARK_REVIEWER_IDS: ""
+      ALLOW_HTTP_SITE_URL: "0"

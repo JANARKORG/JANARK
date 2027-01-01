@@ -30,6 +30,7 @@ function MemeDraft() {
     useCreateDraft("janark-meme-draft-v1", empty);
   const { title, caption, imageUrl, tags } = draft;
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
 
@@ -79,6 +80,7 @@ function MemeDraft() {
 
   return (
     <CivicCreateShell
+      mediaKind="Meme" uploading={uploading}
       intent="Post a meme"
       support="Add at least one hashtag. Drafts keep text and attached media links in this tab. Reattach any file that has not finished uploading."
       backHref={portalHref("/memes")}
@@ -99,6 +101,7 @@ function MemeDraft() {
       publishLabel="Publish meme"
       publishing={saving}
       canPublish={
+        !uploading &&
         acceptedTerms && Boolean(title.trim() && imageUrl.trim())
       }
     >
@@ -116,7 +119,7 @@ function MemeDraft() {
         rows={3}
         className={createBodyClass}
       />
-      <MediaAttach value={imageUrl} onChange={(imageUrl) => patch({ imageUrl })} label="Meme media" required />
+      <MediaAttach onUploading={setUploading} value={imageUrl} onChange={(imageUrl) => patch({ imageUrl })} label="Meme media" required />
       <input
         value={tags}
         onChange={(e) => patch({ tags: e.target.value })}

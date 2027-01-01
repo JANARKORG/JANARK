@@ -94,7 +94,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
   // Opt in only on general browsing surfaces, never civic action screens.
   const showDonation = !search && (pathname === PORTAL_BASE || pathname === portalHref("/feed"));
   const router = useRouter();
-  const { session, refreshSession, openLogin } = useAuth();
+  const { session, refreshSession, openLogin, sandbox, previewUntil, profile } = useAuth();
   const [discovery, setDiscovery] = useState<HTMLDivElement | null>(null);
   const scroll=useRef<HTMLDivElement>(null);
   useEffect(()=>{scroll.current?.scrollTo(0,0)},[pathname,search]);
@@ -152,7 +152,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
 
   const [modules,setModules]=useState({communities:false,events:false,registry:false});
   useEffect(()=>{
-    if(process.env.NODE_ENV!=="development") return;
+    if(process.env.NODE_ENV!=="development" && process.env.NEXT_PUBLIC_JANARK_TRIAL_MODULES!=="1") return;
     const controller=new AbortController();
     const refresh=()=>fetch("/api/communities/availability",{signal:controller.signal,cache:"no-store"})
       .then(r=>r.json()).then(v=>setModules({communities:v.communities===true,events:v.events===true,registry:v.registry===true}))
@@ -383,12 +383,15 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 }
                 className="shrink-0 rounded-lg bg-amber px-2.5 py-2 text-sm font-semibold text-on-amber transition hover:bg-amber-bright sm:px-3"
               >
-                {copy.logIn}
+                {previewUntil ? (profile.guest ? "My preview" : "Try profile") : copy.logIn}
               </button>
             )}
           </div>
         </div>
       </header>
+      {sandbox && <div className="shrink-0 bg-amber/20 px-3 py-2 text-center text-xs font-medium text-navy">
+        Public test · Profiles and posts are temporary. Votes and signatures won’t count at launch. Create a new profile from 26 January 2027.
+      </div>}
 
       <div
         className="mx-auto flex min-h-0 w-full flex-1 overflow-hidden"
@@ -397,7 +400,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         {!hideLeftRail && !collapsed ? (
           <aside
             className="hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-line bg-cream/80 px-2 py-2 xl:flex"
-            style={{ width: feed ? layout.leftRailWidthPx : 232 }}
+            style={{ width: feed && !composeFocus ? layout.leftRailWidthPx : 232 }}
             aria-label={copy.siteNavAriaLabel}
           >
             {sidebarNav}

@@ -1,4 +1,6 @@
 "use client";
+import {HashtagInput} from "./HashtagInput";
+import { CivicPostComposer } from "@/components/CivicPostComposer";
 
 import { Editor } from "@/components/communication/Editor";
 import Link from "next/link";
@@ -6,8 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
-  CivicCreateShell,
-  CreateMore,
+
   CreateSpacer,
   createBodyClass,
   createQuietInputClass,
@@ -42,6 +43,7 @@ type DraftState = {
   mediaUrl: string;
   evidenceLink: string;
   category: string;
+  scope?: "city"|"district"|"state";
   audience: "area" | "everyone";
   placeLabel: string;
   placeManual: boolean;
@@ -73,7 +75,7 @@ export function CreatePetitionComposer() {
 function DraftComposer() {
   const router = useRouter();
   const { ensureAuth } = useAuth();
-  const { draft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =
+  const { draft, patch, draftNote, saveDraftNow, clearDraft } =
     useCreateDraft(DRAFT_KEY, EMPTY_DRAFT);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [actorQuery, setActorQuery] = useState("");
@@ -82,16 +84,13 @@ function DraftComposer() {
   const [place, setPlace] = useState<PlaceHierarchy | null>(null);
   const [issues, setIssues] = useState<{ slug: string; title: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const actorBoxRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    const t = window.setTimeout(() => titleRef.current?.focus(), 50);
-    return () => window.clearTimeout(t);
-  }, [hydrated]);
+
 
   useEffect(() => {
     fetch("/api/issues", { cache: "no-store" })
@@ -108,15 +107,14 @@ function DraftComposer() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  useEffect(() => {
-    if (!hydrated || draft.placeManual || draft.placeLabel) return;
-    if (!navigator.geolocation) return;
+  function locate(){
+    if(locating || !navigator.geolocation){window.alert("Enter the area manually.");return}
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
           const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&zoom=12`,
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude.toFixed(2)}&lon=${pos.coords.longitude.toFixed(2)}&zoom=12`,
             { headers: { Accept: "application/json" } },
           );
           if (!res.ok) throw new Error("geo");
@@ -135,15 +133,15 @@ function DraftComposer() {
           setPlace(resolved);
           patch({ placeLabel: resolved.label });
         } catch {
-          /* ignore */
+          window.alert("Could not look up the area. Enter it manually.");
         } finally {
           setLocating(false);
         }
       },
-      () => setLocating(false),
+      ()=>{setLocating(false);window.alert("Location unavailable. Enter the area manually.")},
       { timeout: 8000, maximumAge: 600_000 },
     );
-  }, [hydrated, draft.placeManual, draft.placeLabel, patch]);
+  }
 
   useEffect(() => {
     if (!draft.placeLabel.trim()) {
@@ -173,7 +171,8 @@ function DraftComposer() {
         label: "Target",
         value: draft.actorName || actorQuery,
       });
-    if (draft.placeLabel)
+    items.push({label:"Scope",value:draft.audience==="everyone"?"National":draft.scope||"Local area"});
+    if (draft.audience==="area" && draft.placeLabel)
       items.push({ label: "Location", value: draft.placeLabel });
     if (draft.category) items.push({ label: "Category", value: draft.category });
     if (draft.hashtags.length)
@@ -207,7 +206,8 @@ function DraftComposer() {
     if (!voterKey) return;
     setSaving(true);
     setError(null);
-    const resolved =
+    const resolved:PlaceHierarchy|null = draft.audience==="everyone"?null:
+      draft.scope?{locationLevel:draft.scope,label:draft.placeLabel.trim(),[draft.scope]:draft.placeLabel.trim(),country:"India"}:
       place ||
       (draft.placeLabel.trim() ? resolvePlace(draft.placeLabel) : null);
     const why =
@@ -244,6 +244,7 @@ function DraftComposer() {
         }),
       });
       const data = await res.json();
+      if(res.ok && !data?.demand?.id){setError("Publication could not be confirmed. Check your profile before retrying.");return}
       if (!res.ok) {
         setError(data.error ?? "Could not launch");
         return;
@@ -258,7 +259,7 @@ function DraftComposer() {
   }
 
   return (
-    <CivicCreateShell
+    <CivicPostComposer data={{uploading,type:"Petition",title:draft.title,body:draft.why,hashtags:draft.hashtags,mediaUrl:draft.mediaUrl,update:text=>patch({why:text}),discard:()=>{clearDraft();window.location.reload()}}}
       intent="What change are you asking for?"
       support="Ask for a specific action from the people or organization that can make it happen."
       backHref={portalHref("/petitions")}
@@ -272,7 +273,7 @@ function DraftComposer() {
             Target ·{" "}
             <span className="text-navy">{draft.actorName || actorQuery || "—"}</span>
           </p>
-          <p className="mt-1 text-sm text-muted">0 supporters</p>
+          <p className="mt-1 text-sm text-muted">{draft.evidenceLink}</p>
         </>
       }
       hasPreviewContent={draft.title.trim().length > 3}
@@ -290,7 +291,8 @@ function DraftComposer() {
         Boolean(draft.actorName.trim() || actorQuery.trim())
       }
     >
-      <textarea
+      <label htmlFor="post-title">Title * · {draft.title.length} characters</label>
+      <textarea id="post-title"
         ref={titleRef}
         required
         rows={2}
@@ -303,7 +305,7 @@ function DraftComposer() {
       <CreateSpacer size="sm" />
 
       <div ref={actorBoxRef} className="relative">
-        <input
+        <label htmlFor="actor">Who should act? *</label><input id="actor"
           value={actorQuery || draft.actorName}
           onChange={(e) => {
             setActorQuery(e.target.value);
@@ -337,7 +339,8 @@ function DraftComposer() {
 
       <CreateSpacer size="sm" />
 
-      <Editor
+      <label htmlFor="post-body">Description · {draft.why.length} characters</label>
+      <Editor composer id="post-body"
         rows={3}
         value={draft.why}
         onChange={(e) => patch({ why: e.target.value })}
@@ -358,7 +361,7 @@ function DraftComposer() {
         </button>
       ) : (
         <div className="space-y-3">
-          <MediaAttach
+          <MediaAttach onUploading={setUploading}
             value={draft.mediaUrl}
             onChange={(url) => {
               patch({ mediaUrl: url });
@@ -405,15 +408,11 @@ function DraftComposer() {
 
       <CreateSpacer />
 
-      <CreateMore
-        summary={`More · ${draft.category || "Category"} · ${
-          draft.placeLabel || (locating ? "Locating…" : "Location")
-        }`}
-      >
+      <div className="mt-5 space-y-5">
         <div className="flex flex-wrap gap-2">
           {PETITION_CATEGORIES.map((c) => (
             <button
-              key={c}
+              key={c} aria-pressed={draft.category===c}
               type="button"
               onClick={() => patch({ category: draft.category === c ? "" : c })}
               className={`rounded-full px-3 py-1.5 text-sm ${
@@ -427,20 +426,30 @@ function DraftComposer() {
           ))}
         </div>
 
-        <label className="block">
+        <label>Geographic scope
+          <select disabled={locating} value={draft.scope||draft.audience} onChange={e=>{
+            const v=e.target.value;
+            patch({audience:v==="everyone"?"everyone":"area",scope:v==="city"||v==="district"||v==="state"?v:undefined,placeLabel:"",placeManual:true});
+          }}>
+            <option value="area">Local area</option><option value="city">City</option>
+            <option value="district">District</option><option value="state">State or union territory</option>
+            <option value="everyone">National</option>
+          </select>
+        </label>
+        {draft.audience==="area" && <div><label className="block">
           <span className="inline-flex items-center gap-1.5 text-sm text-navy">
             <IconMapPin className="h-3.5 w-3.5 text-muted" />
             Location
           </span>
           <input
-            value={draft.placeLabel}
+            disabled={locating} required={!!draft.scope} value={draft.placeLabel}
             onChange={(e) =>
               patch({ placeLabel: e.target.value, placeManual: true })
             }
             placeholder="Bengaluru…"
             className={createQuietInputClass}
           />
-        </label>
+        </label>{!draft.scope && <p className="text-xs text-muted"><button type="button" className="py-3 font-semibold text-link" disabled={locating} onClick={locate}>{locating?"Finding area…":"Use device location"}</button> · Sends rounded coordinates to OpenStreetMap to suggest an area.</p>}</div>}
 
         <label className="block">
           <span className="text-sm text-navy">Related issue</span>
@@ -461,7 +470,8 @@ function DraftComposer() {
             </p>
           ) : null}
         </label>
-      </CreateMore>
-    </CivicCreateShell>
+      <HashtagInput value={draft.hashtags} onChange={hashtags=>patch({hashtags})}/>
+      </div>
+    </CivicPostComposer>
   );
 }

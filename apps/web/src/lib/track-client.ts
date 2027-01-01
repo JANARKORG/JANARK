@@ -32,7 +32,7 @@ function scheduleFlush() {
 }
 
 async function flushQueue() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || document.documentElement.dataset.telemetry !== "enabled") return;
   if (queue.length === 0) return;
   const visitorId = getVisitorId();
   if (!visitorId) {
@@ -62,8 +62,8 @@ async function flushQueue() {
  * Flushes shortly after; safe to call from any client component.
  */
 export function trackClientInteraction(name: string, opts: TrackProps = {}) {
-  if (typeof window === "undefined") return;
-  if ([window.location.pathname, opts.path].some(p => p && /\/(communities|events)(?:[/?]|$)/.test(p))) return;
+  if (typeof window === "undefined" || document.documentElement.dataset.telemetry !== "enabled") return;
+  if ([window.location.pathname, opts.path].some(p => p && /\/(communities|events|messages|notifications)(?:[/?]|$)/.test(p))) return;
   queue.push({
     name,
     path: opts.path ?? window.location.pathname,

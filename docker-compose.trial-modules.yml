@@ -1,0 +1,11 @@
+# Add after docker-compose.sandbox.yml. Keep keys stable across deployments.
+services:
+  app:
+    build:
+      args:
+        NEXT_PUBLIC_JANARK_TRIAL_MODULES: "1"
+    environment:
+      NEXT_PUBLIC_JANARK_TRIAL_MODULES: "1"
+      JANARK_TRIAL_REVIEWER_ID: ${JANARK_TRIAL_REVIEWER_ID:?Missing sandbox reviewer}
+      JANARK_PREVIEW_MESSAGE_KEY: ${JANARK_PREVIEW_MESSAGE_KEY:?Missing persistent encryption key}
+      JANARK_CURSOR_KEY: ${JANARK_CURSOR_KEY:?Missing cursor key}

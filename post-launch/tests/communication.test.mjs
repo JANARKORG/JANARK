@@ -126,3 +126,45 @@ test('current source revision, deduplicated alerts, author scope and removal',t=
   db.exec("DELETE FROM Notice WHERE id='n1'");
   assert.deepEqual(call(null,'resolve',{text:ref}).links,[]);
 });
+
+test('inbox search and folders apply before pagination and respect blocks',t=>{
+  const {call,send,db}=setup(t);
+  const {thread}=send('a','b');
+  call('b','accept',{thread});
+  for(let n=0;n<51;n++){
+    const id='extra'+n;
+    db.prepare("INSERT INTO PhoneIdentity(id,phoneHash,anonId,phoneHint) VALUES(?,?,?,'00')").run(id,'hash-'+id,'jn-'+String(n).padStart(8,'0'));
+    db.prepare("INSERT INTO CommThread(id,sender,recipient) VALUES(?,?,'a')").run(id,id);
+    db.prepare('INSERT INTO CommMessage(id,thread,author,retry,sealed,sent) VALUES(?,?,?,?,?,?)').run(id,id,id,id,Buffer.alloc(1),Date.now());
+  }
+  const page=call('a','inbox',{folder:'Requests'});
+  assert.equal(page.items.length,50);
+  assert.equal(call('a','inbox',{folder:'Requests',before:page.next}).items.length,1);
+  assert.equal(call('a','inbox',{folder:'Inbox'}).items[0].id,thread);
+  assert.equal(call('a','inbox',{query:'JN-BB'}).items[0].id,thread);
+  call('b','block',{peer:handle('a')});
+  assert.deepEqual(call('a','inbox',{query:'jn-bb'}).items,[]);
+});
+
+test('message previews are opt-in, participant-only and pending requests cannot be marked seen',t=>{
+  const {call,send,env,db}=setup(t);
+  env.limits.requestsPerDay=1;
+  const {thread}=send('a','b');
+  db.prepare('UPDATE CommMessage SET sent=0').run();
+  assert.throws(()=>send('a','c'),/SLOW_DOWN/);
+  assert.equal(call('b','inbox').items[0].preview,undefined);
+  const list=call('b','inbox',{preview:true});
+  assert.equal(list.requestCount,1);
+  assert.equal(list.items[0].preview,'Private test');
+  assert.equal(call('b','contact',{peer:handle('a')}).thread,thread);
+  assert.deepEqual(call('c','inbox',{preview:true}).items,[]);
+  const seq=call('b','thread',{thread}).items[0].seq;
+  assert.throws(()=>call('b','seen',{thread,seq}),/FORBIDDEN/);
+  assert.throws(()=>send('b','a'));
+  call('b','block',{peer:handle('a')});
+  assert.equal(call('a','contact',{peer:handle('b')}).available,false);
+  assert.throws(()=>send('a','b'));
+  assert.equal(call('b','inbox',{preview:true}).requestCount,0);
+  call('c','preferences',{requests:'nobody',alerts:false,citations:false});
+  assert.equal(call('a','contact',{peer:handle('c')}).available,false);
+});

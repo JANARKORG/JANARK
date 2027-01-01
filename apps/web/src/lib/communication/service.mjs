@@ -64,7 +64,14 @@ export function execute(db,env,b){
   const canSee=t=>t&&t.state!=='declined'&&!blocked(t.sender,t.recipient);
   const find=id=>get('SELECT t.*,s.seen,s.archived,s.muted FROM CommThread t JOIN CommSeat s ON s.thread=t.id WHERE s.account=? AND t.id=?',actor,id);
   const other=t=>t.sender===actor?t.recipient:t.sender;
-  const threadInfo=t=>({id:t.id,peer:anon(other(t)),state:t.state,incoming:t.recipient===actor,muted:!!t.muted,archived:!!t.archived,
+  const avatar=id=>{
+    try{
+      const value=JSON.parse(person(anon(id))?.prefsJson||'{}').avatarId;
+      if(typeof value==='string'&&/^cs[0-9]{10,24}$/.test(value))return value;
+    }catch{}
+    return '';
+  };
+  const threadInfo=t=>({id:t.id,avatarId:avatar(other(t)),peer:anon(other(t)),state:t.state,incoming:t.recipient===actor,muted:!!t.muted,archived:!!t.archived,
     unread:get('SELECT COUNT(*) n FROM CommMessage WHERE thread=? AND seq>? AND author<>?',t.id,t.seen,actor).n});
   if(op==='summary'||op==='alerts'){
     if(op==='alerts')gate(f.notifications);
@@ -120,11 +127,43 @@ export function execute(db,env,b){
     run('INSERT INTO CommAccess(report,reviewer,at) VALUES(?,?,?)',b.id,actor,now);
     return {text:open(key,report).text};
   }
+  const pair=id=>get('SELECT * FROM CommThread WHERE min(sender,recipient)=min(?,?) AND max(sender,recipient)=max(?,?)',actor,id,actor,id);
+  const eligible=peer=>{
+    const mode=prefs(peer.id).requests;
+    return peer.settings.allowProfileDiscovery!==false&&(mode==='eligible'||mode==='following'&&!!get('SELECT 1 FROM AnonFollow WHERE followerId=? AND followingId=?',peer.anonId,me));
+  };
+  if(op==='contact'){
+    const peer=person(b.peer);
+    if(!peer||peer.id===actor||blocked(actor,peer.id))return {available:false};
+    const t=pair(peer.id);
+    if(canSee(t)&&(t.state==='active'||f.requests))
+      return {available:t.state==='pending'||prefs(peer.id).requests!=='nobody',thread:t.id};
+    // Declined requests are indistinguishable from a new contact here.
+    return {available:!!f.requests&&eligible(peer)};
+  }
   if(op==='inbox'){
-    const rows=all(`SELECT t.*,s.seen,s.archived,s.muted,MAX(m.seq) latest FROM CommThread t JOIN CommSeat s ON s.thread=t.id
-      JOIN CommMessage m ON m.thread=t.id WHERE s.account=? AND t.state!='declined' GROUP BY t.id HAVING MAX(m.seq)<? ORDER BY latest DESC LIMIT 50`,actor,before);
-    return {requests:f.requests,notifications:f.notifications,polling:f.polling,reviewer:reviewers.includes(actor),items:rows.filter(t=>canSee(t)&&(f.requests||t.state==='active')).map(threadInfo),
-      next:rows.length===50?rows.at(-1).latest:null,blocks:all('SELECT anonId FROM CommBlock JOIN PhoneIdentity ON id=peer WHERE account=?',actor).map(r=>r.anonId)};
+    const folder=b.folder??'';
+    const query=b.query??'';
+    check(['','Inbox','Archived','Requests','Blocked'].includes(folder)&&typeof query==='string'&&query.length<=32,'INVALID_SEARCH',400);
+    const rows=folder==='Blocked'?[]:all(`SELECT t.*,s.seen,s.archived,s.muted,MAX(m.seq) latest
+      FROM CommThread t JOIN CommSeat s ON s.thread=t.id JOIN CommMessage m ON m.thread=t.id
+      JOIN PhoneIdentity peer ON peer.id=CASE WHEN t.sender=s.account THEN t.recipient ELSE t.sender END
+      WHERE s.account=? AND t.state!='declined' AND (? OR t.state='active')
+        AND (?='' OR ?=CASE WHEN s.archived THEN 'Archived' WHEN t.state='pending' THEN 'Requests' ELSE 'Inbox' END)
+        AND instr(lower(peer.anonId),?)>0
+        AND NOT EXISTS(SELECT 1 FROM CommBlock WHERE (account=s.account AND peer=peer.id) OR (account=peer.id AND peer=s.account))
+      GROUP BY t.id HAVING MAX(m.seq)<? ORDER BY latest DESC LIMIT 51`,actor,+f.requests,folder,folder,query.toLowerCase(),before);
+    const requestCount=f.requests?get(`SELECT count(*) n FROM CommThread t JOIN CommSeat s ON s.thread=t.id
+      WHERE t.recipient=? AND s.account=t.recipient AND s.archived=0 AND t.state='pending'
+      AND NOT EXISTS(SELECT 1 FROM CommBlock WHERE (account=t.sender AND peer=t.recipient) OR (peer=t.sender AND account=t.recipient))`,actor).n:0;
+    const items=rows.slice(0,50).map(row=>{
+      const info=threadInfo(row);
+      if(b.preview!==true)return info;
+      const last=get('SELECT id,sealed,sent FROM CommMessage WHERE thread=? AND seq=?',row.id,row.latest);
+      return {...info,sent:last.sent,preview:open(key,last).text.replace(/\s+/g,' ').slice(0,120)};
+    });
+    return {requestCount,requests:f.requests,notifications:f.notifications,polling:f.polling,reviewer:reviewers.includes(actor),items,
+      next:rows.length>50?rows[49].latest:null,blocks:all('SELECT anonId FROM CommBlock JOIN PhoneIdentity ON id=peer WHERE account=?',actor).map(r=>r.anonId)};
   }
   if(op==='block'||op==='unblock'){
     const peer=person(b.peer);
@@ -139,7 +178,7 @@ export function execute(db,env,b){
     check(typeof b.retry==='string'&&/^[\w-]{16,80}$/.test(b.retry)&&typeof b.text==='string'&&b.text.trim()&&b.text.length<=3000,'INVALID_MESSAGE',400);
     const peer=person(b.peer);
     check(peer&&peer.id!==actor&&!blocked(actor,peer.id),'CONTACT_UNAVAILABLE',403);
-    let t=get('SELECT * FROM CommThread WHERE min(sender,recipient)=min(?,?) AND max(sender,recipient)=max(?,?)',actor,peer.id,actor,peer.id);
+    let t=pair(peer.id);
     const old=get('SELECT * FROM CommMessage WHERE author=? AND retry=?',actor,b.retry);
     if(old){
       check(t&&old.thread===t.id&&open(key,old).text===b.text,'KEY_REUSED',409);
@@ -148,8 +187,8 @@ export function execute(db,env,b){
     check(get('SELECT count(*) n FROM CommMessage WHERE author=? AND sent>?',actor,now-3600000).n<limits.messagesPerHour,'SLOW_DOWN',429);
     if(!t){
       gate(f.requests);
-      const mode=prefs(peer.id).requests;
-      check(peer.settings.allowProfileDiscovery!==false&&(mode==='eligible'||mode==='following'&&get('SELECT 1 FROM AnonFollow WHERE followerId=? AND followingId=?',peer.anonId,me)),'CONTACT_UNAVAILABLE');
+      check(eligible(peer),'CONTACT_UNAVAILABLE');
+      check(get("SELECT count(*) n FROM CommThread WHERE sender=? AND state='pending'",actor).n<limits.requestsPerDay,'SLOW_DOWN',429);
       check(get('SELECT count(*) n FROM CommMessage m JOIN CommThread t ON m.thread=t.id WHERE t.sender=? AND m.author=? AND m.sent>? AND m.seq=(SELECT min(seq) FROM CommMessage WHERE thread=t.id)',actor,actor,now-86400000).n<limits.requestsPerDay,'SLOW_DOWN',429);
       t={id:randomUUID(),state:'pending'};
       run('INSERT INTO CommThread(id,sender,recipient) VALUES(?,?,?)',t.id,actor,peer.id);
@@ -166,6 +205,7 @@ export function execute(db,env,b){
   const t=find(b.thread);
   check(canSee(t),'NOT_FOUND',404);
   if(t.state==='pending')gate(f.requests);
+  if(op==='seat')return {...threadInfo(t),polling:f.polling};
   if(op==='thread'){
     const rows=all('SELECT * FROM CommMessage WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT 31',t.id,before);
     return {polling:f.polling,...threadInfo(t),older:rows.length>30,items:rows.slice(0,30).reverse().map(r=>{
@@ -180,6 +220,7 @@ export function execute(db,env,b){
     run('UPDATE CommAlert SET seen=1 WHERE recipient=? AND source=?',actor,t.id);
     if(op==='accept')alert(t.sender,actor,'accepted',t.id);
   }else if(op==='seen'){
+    check(t.state==='active','FORBIDDEN');
     check(Number.isSafeInteger(b.seq)&&get('SELECT 1 FROM CommMessage WHERE seq=? AND thread=?',b.seq,t.id),'NOT_FOUND',404);
     run('UPDATE CommSeat SET seen=max(seen,?) WHERE thread=? AND account=?',b.seq,t.id,actor);
     run('UPDATE CommAlert SET seen=1 WHERE recipient=? AND source=? AND target IN (SELECT id FROM CommMessage WHERE thread=? AND seq<=?)',actor,t.id,t.id,b.seq);

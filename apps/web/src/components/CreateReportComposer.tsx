@@ -1,19 +1,19 @@
 "use client";
+import {HashtagInput} from "./HashtagInput";
+import { CivicPostComposer } from "@/components/CivicPostComposer";
 
 import { Editor } from "@/components/communication/Editor";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DraftSessionCheck, useAuth, useHydratedSession } from "@/components/AuthModal";
 import {
-  CivicCreateShell,
-  CreateMore,
+
   CreateSpacer,
   createBodyClass,
   createQuietInputClass,
   createTitleClass,
 } from "@/components/CivicCreateShell";
-import { IconMapPin, IconPlus, IconUser } from "@/components/Icons";
+import { IconMapPin, IconPlus } from "@/components/Icons";
 import { MediaAttach } from "@/components/MediaAttach";
 import { useCreateDraft } from "@/components/useCreateDraft";
 import { useCivicPostTermsAccept } from "@/components/useCivicPostTermsAccept";
@@ -38,6 +38,7 @@ type DraftState = {
   categoryId: string;
   priority: ReportPriority;
   placeLabel: string;
+  scope?: "city"|"district"|"state";
   audience: "area" | "everyone";
   mediaUrl: string;
   hashtags: string[];
@@ -71,15 +72,17 @@ export function CreateReportComposer() {
 function DraftComposer() {
   const router = useRouter();
   const { ensureAuth, session } = useAuth();
-  const { storageKey, draft, setDraft, patch, draftNote, saveDraftNow, clearDraft, hydrated } =
+  const { storageKey, draft, setDraft, patch, draftNote, saveDraftNow, clearDraft } =
     useCreateDraft(DRAFT_KEY, EMPTY_DRAFT);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [moreCats, setMoreCats] = useState(false);
   const [locating, setLocating] = useState(false);
   const [place, setPlace] = useState<PlaceHierarchy | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useCivicPostTermsAccept();
+  const [unconfirmed,setUnconfirmed]=useState(false);
   const pendingId = useRef<string | null>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const applied = useRef({ category: "", priority: "", topics: "", place: "" });
@@ -97,7 +100,7 @@ function DraftComposer() {
         if (!session?.anonId) return;
         const key = sessionStorage.getItem(slot);
         if (!key) return;
-        pendingId.current = key;
+        pendingId.current = key;setUnconfirmed(true);
         const res = await fetch("/api/reports", {
           headers: { "Idempotency-Key": key }, cache: "no-store", signal: controller.signal,
         });
@@ -115,21 +118,16 @@ function DraftComposer() {
     return () => { active.current = false; controller.abort(); };
   }, [slot, session?.anonId]);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    const t = window.setTimeout(() => titleRef.current?.focus(), 50);
-    return () => window.clearTimeout(t);
-  }, [hydrated]);
 
-  useEffect(() => {
-    if (!hydrated || draft.placeManual || draft.placeLabel) return;
-    if (!navigator.geolocation) return;
+
+  function locate(){
+    if(locating || !navigator.geolocation){window.alert("Enter the area manually.");return}
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
           const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&zoom=16`,
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude.toFixed(2)}&lon=${pos.coords.longitude.toFixed(2)}&zoom=12`,
             { headers: { Accept: "application/json" } },
           );
           if (!res.ok) throw new Error("geo");
@@ -148,15 +146,15 @@ function DraftComposer() {
           setPlace(resolved);
           patch({ placeLabel: resolved.label });
         } catch {
-          /* ignore */
+          window.alert("Could not look up the area. Enter it manually.");
         } finally {
           setLocating(false);
         }
       },
-      () => setLocating(false),
+      ()=>{setLocating(false);window.alert("Location unavailable. Enter the area manually.")},
       { timeout: 8000, maximumAge: 600_000 },
     );
-  }, [hydrated, draft.placeManual, draft.placeLabel, patch]);
+  }
 
   useEffect(() => {
     if (!draft.placeLabel.trim()) {
@@ -238,7 +236,8 @@ function DraftComposer() {
       categories.find((c) => c.id === draft.categoryId)?.label ||
       hints.categoryLabel;
     if (cat) items.push({ label: "Category", value: cat });
-    if (draft.placeLabel)
+    items.push({label:"Scope",value:draft.audience==="everyone"?"National":draft.scope||"Local area"});
+    if (draft.audience==="area" && draft.placeLabel)
       items.push({ label: "Location", value: draft.placeLabel });
     items.push({
       label: "Priority",
@@ -269,7 +268,8 @@ function DraftComposer() {
     setSaving(true);
     setError(null);
     const categoryId = draft.categoryId || hints.categoryId || "other";
-    const resolved =
+    const resolved:PlaceHierarchy|null = draft.audience==="everyone"?null:
+      draft.scope?{locationLevel:draft.scope,label:draft.placeLabel.trim(),[draft.scope]:draft.placeLabel.trim(),country:"India"}:
       place ||
       (draft.placeLabel.trim() ? resolvePlace(draft.placeLabel) : null);
     const locationLevel =
@@ -281,7 +281,7 @@ function DraftComposer() {
       try {
         pendingId.current ??= sessionStorage.getItem(slot);
       } catch { /* retain the in-memory key */ }
-      pendingId.current ??= crypto.randomUUID();
+      pendingId.current ??= crypto.randomUUID();setUnconfirmed(true);
       try { sessionStorage.setItem(slot, pendingId.current); } catch { /* private browsing */ }
       const res = await fetch("/api/reports", {
         method: "POST",
@@ -311,9 +311,10 @@ function DraftComposer() {
         }),
       });
       const data = await res.json();
+      if(res.ok && !data?.report?.id){setError("Publication could not be confirmed. Check your profile before retrying.");return}
       if (!active.current) return;
       if (res.ok) {
-        pendingId.current = null;
+        pendingId.current = null;setUnconfirmed(false);
         try { sessionStorage.removeItem(slot); } catch { /* private browsing */ }
       }
       if (!res.ok) {
@@ -330,7 +331,7 @@ function DraftComposer() {
   }
 
   return (
-    <CivicCreateShell
+    <CivicPostComposer data={{uploading,type:"Report",title:draft.title,body:draft.body,hashtags:draft.hashtags,mediaUrl:draft.mediaUrl,update:text=>patch({body:text}),discard:()=>{clearDraft();window.location.reload()},pending:checking||!!recovered||unconfirmed}}
       intent="What happened?"
       support="Something happening now — local, concrete, evidence-driven."
       backHref={portalHref("/reports")}
@@ -340,9 +341,7 @@ function DraftComposer() {
       preview={
         <>
           <p className="font-display text-xl text-navy">{draft.title.trim()}</p>
-          {draft.body.trim() ? (
-            <p className="mt-3 text-sm text-navy/70">{draft.body.trim()}</p>
-          ) : null}
+
         </>
       }
       hasPreviewContent={draft.title.trim().length > 3}
@@ -364,26 +363,13 @@ function DraftComposer() {
             onClick={() => router.push(portalHref("/reports/" + recovered.reportId))}>View report</button>}
           <button type="button" className="underline" onClick={() => {
             try { sessionStorage.removeItem(slot); } catch { /* private mode */ }
-            pendingId.current = null;
+            pendingId.current = null;setUnconfirmed(false);
             setRecovered(null);
           }}>Use draft for a separate report</button>
         </div>
       )}
-      <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted">
-        <IconUser className="h-4 w-4" />
-        <span>
-          Posting as{" "}
-          <span className="font-medium text-navy">
-            {session?.anonId ?? "anonymous"}
-          </span>
-        </span>
-        <span className="text-navy/30">·</span>
-        <Link href={portalHref("/issues/new")} className="text-link hover:underline">
-          Or raise an Issue
-        </Link>
-      </div>
-
-      <textarea
+      <label htmlFor="post-title">Title * · {draft.title.length} characters</label>
+      <textarea id="post-title"
         ref={titleRef}
         required
         rows={2}
@@ -395,7 +381,8 @@ function DraftComposer() {
 
       <CreateSpacer size="sm" />
 
-      <Editor
+      <label htmlFor="post-body">Description · {draft.body.length} characters</label>
+      <Editor composer id="post-body"
         rows={3}
         value={draft.body}
         onChange={(e) => patch({ body: e.target.value })}
@@ -415,7 +402,7 @@ function DraftComposer() {
           Photos or video
         </button>
       ) : (
-        <MediaAttach
+        <MediaAttach onUploading={setUploading}
           value={draft.mediaUrl}
           onChange={(url) => {
             patch({ mediaUrl: url });
@@ -428,17 +415,13 @@ function DraftComposer() {
 
       <CreateSpacer />
 
-      <CreateMore
-        summary={`More · ${
-          categories.find((c) => c.id === draft.categoryId)?.label || "Category"
-        } · ${draft.placeLabel || (locating ? "Locating…" : "Location")}`}
-      >
+      <div className="mt-5 space-y-5">
         <div>
           <p className="text-sm text-navy">Category</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {categories.map((c) => (
               <button
-                key={c.id}
+                key={c.id} aria-pressed={draft.categoryId===c.id}
                 type="button"
                 onClick={() =>
                   patch({
@@ -487,26 +470,37 @@ function DraftComposer() {
           </div>
         </div>
 
-        <label className="block">
+        <label>Geographic scope
+          <select disabled={locating} value={draft.scope||draft.audience} onChange={e=>{
+            const v=e.target.value;
+            patch({audience:v==="everyone"?"everyone":"area",scope:v==="city"||v==="district"||v==="state"?v:undefined,placeLabel:"",placeManual:true});
+          }}>
+            <option value="area">Local area</option><option value="city">City</option>
+            <option value="district">District</option><option value="state">State or union territory</option>
+            <option value="everyone">National</option>
+          </select>
+        </label>
+        {draft.audience==="area" && <div><label className="block">
           <span className="inline-flex items-center gap-1.5 text-sm text-navy">
             <IconMapPin className="h-3.5 w-3.5 text-muted" />
             Location
           </span>
           <input
-            value={draft.placeLabel}
+            disabled={locating} required={!!draft.scope} value={draft.placeLabel}
             onChange={(e) =>
               patch({ placeLabel: e.target.value, placeManual: true })
             }
-            placeholder="Koramangala…"
+            placeholder={draft.scope?"Enter the "+draft.scope:"Koramangala…"}
             className={createQuietInputClass}
           />
-          {place && (place.city || place.state) ? (
+          {!draft.scope && place && (place.city || place.state) ? (
             <p className="mt-1 text-xs text-muted">
               {[place.city, place.state, place.country].filter(Boolean).join(" → ")}
             </p>
           ) : null}
-        </label>
-      </CreateMore>
-    </CivicCreateShell>
+        </label>{!draft.scope && <p className="text-xs text-muted"><button type="button" className="py-3 font-semibold text-link" disabled={locating} onClick={locate}>{locating?"Finding area…":"Use device location"}</button> · Sends rounded coordinates to OpenStreetMap to suggest an area.</p>}</div>}
+      <HashtagInput value={draft.hashtags} onChange={hashtags=>patch({hashtags,topicsTouched:true})}/>
+      </div>
+    </CivicPostComposer>
   );
 }
